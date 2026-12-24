@@ -62,6 +62,8 @@ and its real times. In `forge`, what follows the first two packages is a proposa
 
 ### `factory.toml`
 
+An extract that shows every key. `swarmit init product` writes a whole one.
+
 ```toml
 [project]
 name = "My project"
