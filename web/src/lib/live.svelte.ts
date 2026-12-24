@@ -56,6 +56,11 @@ export class Live {
 		return `/api/factories/${encodeURIComponent(this.#id)}`;
 	}
 
+	/** Asks something of the project. */
+	get<T>(what: string): Promise<T | Failure> {
+		return ask<T>(`${this.#path}/${what}`);
+	}
+
 	/** Asks something of a package, such as its change or its runs. */
 	of<T>(item: string, what: string): Promise<T | Failure> {
 		return ask<T>(`${this.#path}/packages/${encodeURIComponent(item)}/${what}`);

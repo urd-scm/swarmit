@@ -25,7 +25,7 @@ use std::convert::Infallible;
 use std::sync::Arc;
 use swarmit_core::templates::TEMPLATES;
 use swarmit_core::{Factory, LoadError};
-use swarmit_runner::{Act, Draft, NewProject, Runner};
+use swarmit_runner::{Act, Draft, NewProject, Runner, Settings};
 use tokio::net::TcpListener;
 use tokio_stream::wrappers::BroadcastStream;
 use tokio_stream::{Stream, StreamExt};
@@ -50,6 +50,8 @@ fn router(shared: Arc<Projects>) -> Router {
         .route("/api/factories/{id}/packages/{package}", post(act))
         .route("/api/factories/{id}/packages/{package}/edit", post(edit))
         .route("/api/factories/{id}/close", post(close))
+        .route("/api/factories/{id}/texts", get(texts))
+        .route("/api/factories/{id}/settings", post(settings))
         .route("/api/projects", post(start))
         .route("/api/projects/open", post(open))
         .route("/api/folders", get(folders))
@@ -274,6 +276,27 @@ async fn lines(
             .ok_or_else(|| "there is no such run".to_owned())
     };
     answer(ask(&shared, &id, lines).await)
+}
+
+async fn texts(State(shared): State<Arc<Shared>>, Path(id): Path<String>) -> Response {
+    answer(ask(&shared, &id, |r| swarmit_runner::texts(r.folder())).await)
+}
+
+async fn settings(
+    State(shared): State<Arc<Shared>>,
+    Path(id): Path<String>,
+    wanted: Body<Settings>,
+) -> Response {
+    let wanted = match body(wanted) {
+        Ok(wanted) => wanted,
+        Err(refusal) => return refusal,
+    };
+    answer(
+        ask(&shared, &id, move |r| {
+            swarmit_runner::change(r.folder(), &wanted)
+        })
+        .await,
+    )
 }
 
 async fn list(State(shared): State<Arc<Shared>>) -> Response {

@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 const SITE = 'http://localhost:4698';
@@ -13,7 +13,10 @@ test('a package goes from words to the base branch', { tag: '@writes' }, async (
 	await expect(page.getByText('Not working')).toBeVisible();
 	await expect(page.getByRole('button', { name: 'Start work' })).toHaveCount(0);
 	await page.goto(`${SITE}/key/${process.env['SWARMIT_KEY'] ?? ''}`);
-	await page.getByRole('link', { name: /Greeter/ }).click();
+	await page
+		.getByRole('link', { name: /Greeter/ })
+		.first()
+		.click();
 	await expect(page).toHaveURL(`${SITE}/work`);
 
 	await page.getByRole('link', { name: 'Write the first one.' }).click();
@@ -87,3 +90,39 @@ test(
 		await expect(page.getByLabel('Project', { exact: true })).toHaveValue('shop');
 	}
 );
+
+test('a process is changed where it is drawn', { tag: '@writes' }, async ({ page }) => {
+	const file = 'test-results/shaped/factory.toml';
+	await page.goto(`${SITE}/key/${process.env['SWARMIT_KEY'] ?? ''}`);
+	await page.goto(`${SITE}/shaped/processes`);
+	await page.getByRole('link', { name: 'Add a step to change' }).click();
+	const panel = page.getByRole('complementary');
+	await panel.getByLabel('Name').fill('Read it again');
+	await panel.getByLabel('Its instructions').fill('Look for what is wrong.');
+	await panel.getByRole('checkbox', { name: /may change files/ }).uncheck();
+	await panel.getByLabel('What proves it is done').fill('review:passed');
+	await panel.getByRole('button', { name: 'Add the step' }).click();
+	const steps = page.locator('.step .name');
+	await expect(steps).toHaveText(['Build', 'Approve', 'Land', 'Read it again']);
+	await panel.getByRole('button', { name: 'Earlier' }).click();
+	await panel.getByRole('button', { name: 'Earlier' }).click();
+	await expect(steps).toHaveText(['Build', 'Read it again', 'Approve', 'Land']);
+	expect(readFileSync('test-results/shaped/roles/read-it-again.md', 'utf8')).toContain('wrong');
+
+	// What would break the project is refused, with the reason.
+	await page.getByRole('link', { name: 'Build change:written' }).press('Enter');
+	const before = readFileSync(file, 'utf8');
+	await panel.getByRole('button', { name: 'Take it out' }).click();
+	await expect(panel.getByRole('alert')).toContainText('not before it');
+	expect(readFileSync(file, 'utf8')).toBe(before);
+
+	await page.getByRole('link', { name: 'Settings' }).click();
+	await page.getByLabel('Steps at once').fill('4');
+	await page.getByRole('button', { name: 'Save the settings' }).click();
+	await expect(page.getByRole('status').filter({ hasText: 'Saved.' })).toBeVisible();
+	await expect(page.getByLabel('Its text')).toHaveValue(/workers = 4/);
+	await page.getByLabel('Its text').fill('[project');
+	await page.getByRole('button', { name: 'Save the file' }).click();
+	await expect(page.getByRole('alert')).toContainText('Nothing was changed');
+	expect(readFileSync(file, 'utf8')).toContain('workers = 4');
+});

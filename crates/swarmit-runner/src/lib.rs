@@ -14,6 +14,7 @@ mod log;
 mod project;
 mod runner;
 mod runs;
+mod settings;
 mod write;
 
 pub use git::FileChange;
@@ -21,6 +22,7 @@ pub use land::{Landing, land};
 pub use project::{NewProject, init, start};
 pub use runner::{Act, Change, Quota, Runner, Standing};
 pub use runs::{Kind, Line, Run};
+pub use settings::{Setting, Settings, TextChange, TextFile, change, texts};
 pub use write::{Draft, create, edit, signal};
 
 /// The exit code of a command that could not do its work, for a reason trying again would not

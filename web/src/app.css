@@ -78,7 +78,7 @@ textarea {
 	color: inherit;
 }
 textarea,
-input[type='text'] {
+input:is([type='text'], [type='number']) {
 	width: 100%;
 	padding: 0.5rem 0.7rem;
 	border: 1px solid var(--slack);
@@ -110,7 +110,7 @@ textarea {
 	opacity: 0.5;
 	cursor: default;
 }
-/* A form that has the page to itself. */
+/* A form that has the page to itself, and one that shares it. */
 .sheet {
 	flex: 1;
 	overflow-y: auto;
@@ -120,39 +120,45 @@ textarea {
 	align-items: start;
 	gap: 1.25rem;
 }
-.sheet h2 {
+.fields {
+	display: grid;
+	align-content: start;
+	justify-items: start;
+	gap: 1rem;
+}
+:is(.sheet, .fields) h2 {
 	font-size: 1.625rem;
 }
-.sheet label {
+:is(.sheet, .fields) label {
 	width: 100%;
 	font-weight: 700;
 }
-.sheet small {
+:is(.sheet, .fields) small {
 	display: block;
 	font-weight: 400;
 	color: var(--muted);
 }
-.sheet select {
+:is(.sheet, .fields) select {
 	display: block;
 	padding: 0.5rem;
 	border: 1px solid var(--slack);
 	border-radius: 8px;
 	background: var(--surface);
 }
-.sheet :is(input[type='text'], textarea, select) {
+:is(.sheet, .fields) :is(input:not([type='checkbox'], [type='radio']), textarea, select) {
 	margin-top: 0.3rem;
 	font-weight: 400;
 }
-.sheet fieldset {
+:is(.sheet, .fields) fieldset {
 	margin: 0;
 	padding: 0;
 	border: 0;
 }
-.sheet legend {
+:is(.sheet, .fields) legend {
 	padding: 0;
 	font-weight: 700;
 }
-.sheet .tick {
+:is(.sheet, .fields) .tick {
 	display: flex;
 	align-items: baseline;
 	gap: 0.5rem;

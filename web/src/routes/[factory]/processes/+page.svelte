@@ -3,10 +3,14 @@
 	import { page } from '$app/state';
 	import Bead from '#lib/components/Bead.svelte';
 	import Canvas from '#lib/components/Canvas.svelte';
+	import { goto } from '$app/navigation';
 	import Panel from '#lib/components/Panel.svelte';
+	import ProcessForm from '#lib/components/ProcessForm.svelte';
+	import StepForm from '#lib/components/StepForm.svelte';
+	import { moved, stepsSetting } from '#lib/settings.ts';
 	import { circuit, SIZES, type PlacedStep } from '#lib/circuit.ts';
 	import { beadOf } from '#lib/words.ts';
-	import { live } from '#lib/live.svelte.ts';
+	import { failed, live } from '#lib/live.svelte.ts';
 	import type { BeadState, Effect, Package } from '#lib/types.ts';
 
 	const factory = $derived(live.factory);
@@ -22,6 +26,19 @@
 	const step = $derived(chosen?.step);
 	const focus = $derived(chosen ? { x: chosen.x, y: chosen.y } : null);
 	const HOME = { x: 0, y: 0 };
+
+	/** What the panel changes: the step or process chosen, or something new. */
+	const mode = $derived(live.work?.may_act ? page.url.searchParams.get('do') : null);
+	const may = $derived(live.work?.may_act === true && live.at === null);
+	let error = $state('');
+	const go = (search: string) => goto(search, { reset: false });
+	const placed = $derived(row?.steps.findIndex((s) => s.step.id === name) ?? -1);
+
+	async function put(steps: string[]) {
+		if (!row) return;
+		const answer = await live.send('settings', { set: [stepsSetting(row.process, steps)] });
+		error = failed(answer) ? answer.error : '';
+	}
 
 	/** What is pointed at: a target lights all that reaches it and all it sends back. */
 	let target = $state<string | null>(null);
@@ -107,11 +124,34 @@
 					{/each}
 				{/each}
 			</svg>
-			{#each drawn.rows as { process, top, steps, flags } (process.id)}
+			{#each drawn.rows as { process, top, y, end, steps, flags } (process.id)}
 				<div class="process" style:left="{SIZES.left + 27}px" style:top="{top}px">
-					<h2>{words(process.id)}</h2>
+					<h2>
+						{#if may}
+							<a
+								href="?process={encodeURIComponent(process.id)}&do=process"
+								title="Change this process"
+								data-sveltekit-noscroll
+							>
+								{words(process.id)}
+							</a>
+						{:else}{words(process.id)}{/if}
+					</h2>
 					<p>{process.about}</p>
 				</div>
+				{#if may}
+					<a
+						class="add"
+						href="?process={encodeURIComponent(process.id)}&do=add"
+						aria-label="Add a step to {words(process.id)}"
+						title="Add a step"
+						data-sveltekit-noscroll
+						style:left="{end + 12}px"
+						style:top="{y}px"
+					>
+						+
+					</a>
+				{/if}
 				{#each steps as at (at.step.id)}
 					<a
 						class={['step', { chosen: at === chosen }]}
@@ -157,11 +197,78 @@
 				</button>
 			{/each}
 		</Canvas>
+		{#if may}
+			<a class="button new" href="?do=new" data-sveltekit-noscroll>New process</a>
+		{/if}
 	{/if}
 </div>
 
-{#if chosen && row && step}
+{#if factory && mode === 'new'}
+	<Panel title="New process" close={page.url.pathname}>
+		<ProcessForm
+			{factory}
+			done={(id: string | null) => void go(`?process=${encodeURIComponent(id ?? '')}&do=add`)}
+		/>
+	</Panel>
+{:else if factory && row && mode === 'process'}
+	<Panel title={words(row.process.id)} close={page.url.pathname}>
+		{#key row.process.id}
+			<ProcessForm {factory} process={row.process} done={() => void go(page.url.pathname)} />
+		{/key}
+	</Panel>
+{:else if factory && row && mode === 'add'}
+	<Panel title="A step for {words(row.process.id)}" close={page.url.pathname}>
+		{#key row.process.id}
+			<StepForm
+				{factory}
+				process={row.process}
+				done={(id: string) =>
+					void go(`?process=${encodeURIComponent(row.process.id)}&step=${encodeURIComponent(id)}`)}
+			/>
+		{/key}
+	</Panel>
+{:else if factory && chosen && row && step && mode === 'step'}
+	<Panel title="Change “{step.title}”" close={link(row.process.id, chosen)}>
+		{#key step.id}
+			<StepForm
+				{factory}
+				process={row.process}
+				{step}
+				done={() => void go(link(row.process.id, chosen))}
+			/>
+		{/key}
+	</Panel>
+{:else if chosen && row && step}
 	<Panel title={step.title} close={page.url.pathname}>
+		{#if may}
+			<div class="change">
+				<a class="button" href="{link(row.process.id, chosen)}&do=step" data-sveltekit-noscroll>
+					Change it
+				</a>
+				<button
+					class="button"
+					disabled={placed === 0}
+					onclick={() => void put(moved(row.process, step.id, -1))}
+				>
+					Earlier
+				</button>
+				<button
+					class="button"
+					disabled={placed === row.steps.length - 1}
+					onclick={() => void put(moved(row.process, step.id, 1))}
+				>
+					Later
+				</button>
+				<button
+					class="button"
+					disabled={row.steps.length === 1}
+					onclick={() => void put(row.process.steps.flatMap((s) => (s.id === step.id ? [] : s.id)))}
+				>
+					Take it out
+				</button>
+			</div>
+			{#if error}<p class="error" role="alert">Nothing was changed. {error}</p>{/if}
+		{/if}
 		{#if step.about}<p class="about">{step.about}</p>{/if}
 		<dl>
 			<dt>{DOES[step.does]}</dt>
@@ -366,6 +473,43 @@
 	.target[aria-pressed='true'] {
 		border-width: 4px;
 		padding: calc(0.5rem - 2px) calc(0.75rem - 2px);
+	}
+	h2 a {
+		text-decoration-thickness: 1px;
+		text-underline-offset: 4px;
+	}
+	h2 a:not(:hover) {
+		text-decoration-color: var(--slack);
+	}
+	/* Above the words of the last step, which reach under it. */
+	.add {
+		position: absolute;
+		z-index: 1;
+		width: 30px;
+		height: 30px;
+		transform: translateY(-50%);
+		border: 2px dashed var(--muted);
+		border-radius: 50%;
+		background: var(--ground);
+		text-align: center;
+		text-decoration: none;
+		font-size: 1.25rem;
+		line-height: 24px;
+	}
+	.add:hover {
+		border: 2px solid var(--text);
+	}
+	.new {
+		position: absolute;
+		top: 1rem;
+		left: 1rem;
+		background: var(--surface);
+	}
+	.change {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0.5rem;
+		margin-bottom: 1rem;
 	}
 	.about {
 		margin-bottom: 1rem;

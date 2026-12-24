@@ -46,6 +46,14 @@
 		<nav aria-label="Views">
 			<a href={base} aria-current={map ? 'page' : undefined}>Map</a>
 			<a href="{base}/processes" aria-current={processes ? 'page' : undefined}>Processes</a>
+			{#if live.work?.may_act}
+				<a
+					href="{base}/settings"
+					aria-current={page.route.id === '/[factory]/settings' ? 'page' : undefined}
+				>
+					Settings
+				</a>
+			{/if}
 		</nav>
 		<ul class="key" aria-label="Who does a step">
 			{#each [['agent', 'agent'], ['command', 'command'], ['human', 'you']] as const as [does, word] (does)}
