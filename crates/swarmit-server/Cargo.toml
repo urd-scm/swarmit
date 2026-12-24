@@ -4,6 +4,7 @@ description = "The web server of the map: factories as JSON, a stream of changes
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
+license.workspace = true
 repository.workspace = true
 publish.workspace = true
 
