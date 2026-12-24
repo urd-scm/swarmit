@@ -25,7 +25,7 @@ export default defineConfig({
 		},
 		{
 			command:
-				'rm -rf test-results/made test-results/state && sh e2e/project.sh test-results/work && ../target/debug/swarmit work --port 4698 test-results/work',
+				'rm -rf test-results/made test-results/state && sh e2e/project.sh test-results/work && sh e2e/project.sh test-results/shaped && ../target/debug/swarmit work --port 4698 test-results/work test-results/shaped',
 			// Its own memory of what is open, and a name for the commits it makes.
 			env: {
 				XDG_STATE_HOME: 'test-results/state',

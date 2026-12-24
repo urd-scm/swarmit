@@ -12,11 +12,14 @@ export type { Line } from './gen/Line';
 export type { Package } from './gen/Package';
 export type { Process } from './gen/Process';
 export type { Run } from './gen/Run';
+export type { Setting } from './gen/Setting';
 export type { Signal } from './gen/Signal';
 export type { Standing } from './gen/Standing';
 export type { Status } from './gen/Status';
 export type { Step } from './gen/Step';
 export type { Target } from './gen/Target';
+
+export type { TextFile } from './gen/TextFile';
 
 /** The work of a factory, and whether this browser may steer it. */
 export interface Work {

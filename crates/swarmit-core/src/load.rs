@@ -59,6 +59,18 @@ impl Factory {
     /// When `factory.toml` can't be read at all. Any other mistake is in
     /// [`Factory::problems`], beside everything that could be read.
     pub fn load(folder: &Path, moment: Option<&str>) -> Result<Self, LoadError> {
+        let path = folder.join("factory.toml");
+        let text = fs::read_to_string(&path).map_err(|e| LoadError::Read(path, e))?;
+        Self::read(folder, &text, moment)
+    }
+
+    /// Reads the factory of a folder as [`Factory::load`] does, with another text in the
+    /// place of its `factory.toml`: what it would be.
+    ///
+    /// # Errors
+    ///
+    /// As [`Factory::load`].
+    pub fn read(folder: &Path, text: &str, moment: Option<&str>) -> Result<Self, LoadError> {
         let moment = moment
             .map(|text| {
                 text.parse::<Timestamp>()
@@ -66,9 +78,8 @@ impl Factory {
             })
             .transpose()?;
         let path = folder.join("factory.toml");
-        let text = fs::read_to_string(&path).map_err(|e| LoadError::Read(path.clone(), e))?;
         let file: FactoryFile =
-            toml::from_str(&text).map_err(|e| LoadError::Parse(path, e.to_string()))?;
+            toml::from_str(text).map_err(|e| LoadError::Parse(path, e.to_string()))?;
 
         let mut problems = Vec::new();
         let steps: BTreeMap<String, Step> = file

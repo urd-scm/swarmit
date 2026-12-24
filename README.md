@@ -28,8 +28,13 @@ Open http://localhost:4600/key/…
 
 Open that address. **Start a project** writes its plans in a new folder or in a repository you
 have, and **Open a folder** takes one that is there. Then say what you want in a package that
-follows the process `idea`, put your own commands in `factory.toml` in the place of
-`make test`, and choose **Start work**. swarmit remembers which projects are open.
+follows the process `idea`, put your own commands in the place of `make test`, and choose
+**Start work**. swarmit remembers which projects are open.
+
+**Processes** is where you shape how the work goes: choose a step to change it, move it or
+take it out, and `+` to add one. **Settings** has the limits, and the files for the rest. A
+change that would break the project is refused with the reason, and what you wrote by hand in
+`factory.toml` keeps its order and its comments.
 
 The page shows each step as it runs, and turns
 orange where it waits for you: read the change, then approve it or send it back with a

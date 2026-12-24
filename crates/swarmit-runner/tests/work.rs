@@ -8,7 +8,10 @@ use std::process::Command;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use swarmit_core::{Factory, Outcome, Package, Status};
-use swarmit_runner::{Act, Draft, Landing, Runner, create, edit, land, signal};
+use swarmit_runner::{
+    Act, Draft, Landing, Runner, Setting, Settings, TextChange, change, create, edit, land, signal,
+    texts,
+};
 use tempfile::TempDir;
 
 /// The agent is a script of the test: it finds in its task which step it does.
@@ -670,4 +673,87 @@ fn a_person_changes_a_plan_and_the_rest_of_its_file_stays() {
     runner.act("one", Act::Resume).unwrap();
     assert_eq!(get(&dir, "one").status, Status::Blocked);
     assert_eq!(get(&dir, "one").body.trim(), now.body);
+}
+
+#[test]
+fn a_person_changes_the_processes_and_nothing_can_break_them() {
+    let toml = format!(
+        "# Ours.\n{}",
+        BASE.replace("name = \"Test\"", "name = \"Test\" # why")
+    );
+    let dir = project(&toml, GOOD, &[]);
+    let path = dir.path().join("factory.toml");
+    let set = |path: &[&str], value: serde_json::Value| Setting {
+        path: path.iter().map(|p| (*p).into()).collect(),
+        value,
+    };
+    let text = |path: &str, was: &str, now: &str| TextChange {
+        path: path.into(),
+        was: was.into(),
+        now: now.into(),
+    };
+    let make =
+        |set: Vec<Setting>, texts: Vec<TextChange>| change(dir.path(), &Settings { set, texts });
+
+    // A new step with its role, put in the process at once.
+    make(
+        vec![
+            set(&["project", "name"], "New".into()),
+            set(&["step", "review", "does"], "agent".into()),
+            set(&["step", "review", "role"], "roles/review.md".into()),
+            set(&["step", "review", "gives"], vec!["reviewed"].into()),
+            set(&["step", "review", "minutes"], 5.into()),
+            set(&["step", "check", "back"], serde_json::Value::Null),
+            set(
+                &["process", "main", "steps"],
+                vec!["build", "check", "review", "approve"].into(),
+            ),
+        ],
+        vec![text("roles/review.md", "", "Look well.")],
+    )
+    .unwrap();
+    let now = fs::read_to_string(&path).unwrap();
+    assert!(
+        now.starts_with("# Ours.") && now.contains("name = \"New\" # why"),
+        "{now}"
+    );
+    assert!(
+        now.contains("\n[step.review]\n") && !now.contains("[step]"),
+        "{now}"
+    );
+    let factory = Factory::load(dir.path(), None).unwrap();
+    assert_eq!(factory.problems, []);
+    assert_eq!(factory.processes[0].steps[2].minutes, 5);
+    let found: Vec<_> = texts(dir.path())
+        .unwrap()
+        .into_iter()
+        .map(|t| t.path)
+        .collect();
+    assert_eq!(found, ["factory.toml", "role.md", "roles/review.md"]);
+
+    // Refused whole: the role that came with it is not left behind.
+    let refused = [
+        make(
+            vec![
+                set(&["step", "x", "does"], "agent".into()),
+                set(&["step", "x", "role"], "roles/x.md".into()),
+            ],
+            vec![text("roles/x.md", "", "X")],
+        ),
+        make(
+            vec![set(&["process", "main"], serde_json::Value::Null)],
+            vec![],
+        ),
+        make(vec![], vec![text("factory.toml", &now, "[project")]),
+        make(vec![], vec![text("factory.toml", "older", &now)]),
+        make(vec![], vec![text("../out.md", "", "x")]),
+        make(vec![], vec![text(".git/x.md", "", "x")]),
+        make(vec![], vec![text("agent.sh", GOOD, "x")]),
+    ];
+    for (index, one) in refused.iter().enumerate() {
+        assert!(one.is_err(), "{index}");
+    }
+    assert!(refused[0].as_ref().unwrap_err().contains("ends on nothing"));
+    assert_eq!(fs::read_to_string(&path).unwrap(), now);
+    assert!(!dir.path().join("roles/x.md").exists());
 }
