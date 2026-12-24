@@ -1,8 +1,7 @@
-# A web interface: a shorter process than Urd's, and a release.
-# The packages after `browse` and `urd-tokens` are proposals, not decisions.
+# An invented site: a short process for its pages, and a release.
 [project]
-name = "Forge"
-about = "The web interface of Urd's repositories"
+name = "Sprout"
+about = "An invented example: a site where neighbours swap seeds"
 
 [process.page]
 about = "A page or a change to one."
@@ -16,10 +15,10 @@ steps = ["pack", "rehearse", "approve", "deploy"]
 "*" = "page"
 
 [target.staging]
-about = "The forge on a server of its own, with the test repositories."
+about = "The site on a server of its own, with invented neighbours."
 
 [target.site]
-about = "The public forge."
+about = "The site people use."
 
 [signal.page-error]
 about = "A page answered with an error."

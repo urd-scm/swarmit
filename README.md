@@ -15,7 +15,7 @@ signed in as you.
 ```console
 $ (cd web && npm ci && npm run build)      # the interface, which the binary then carries
 $ cargo install --path crates/swarmit-cli
-$ swarmit map examples/tidelog examples/urd examples/forge
+$ swarmit map examples/tidelog examples/cairn examples/sprout
 The map is at http://localhost:4600
 ```
 
@@ -42,8 +42,8 @@ reason. `Ctrl-C` ends the agents, and the next `swarmit work` goes on from there
 
 Edit a file of an example while it is open: the page follows.
 
-`tidelog` is an invented product with stores, payments and marketing. `urd` shows real work
-and its real times. In `forge`, what follows the first two packages is a proposal.
+All three are invented: `tidelog` is an app with stores, payments and marketing, `cairn` a
+database with long processes and gates, and `sprout` a small site with a release.
 
 ## Commands
 
