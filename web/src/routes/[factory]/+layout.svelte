@@ -3,6 +3,7 @@
 	import { page } from '$app/state';
 	import type { Snippet } from 'svelte';
 	import Bead from '#lib/components/Bead.svelte';
+	import Control from '#lib/components/Control.svelte';
 	import Replay from '#lib/components/Replay.svelte';
 	import { live } from '#lib/live.svelte.ts';
 
@@ -11,6 +12,7 @@
 	const id = $derived(page.params['factory'] ?? '');
 	const base = $derived(`/${encodeURIComponent(id)}`);
 	const processes = $derived(page.url.pathname.endsWith('/processes'));
+	const map = $derived(page.route.id === '/[factory]');
 	const errors = $derived(live.factory?.problems.filter((p) => p.severity === 'error') ?? []);
 
 	$effect(() => {
@@ -37,10 +39,11 @@
 			{:else}
 				<h1>{live.factory?.name ?? id}</h1>
 			{/if}
-			<p>{live.factory?.about ?? ''}</p>
+			{#if !live.work}<p>{live.factory?.about ?? ''}</p>{/if}
 		</div>
+		{#if live.work}<Control work={live.work} {base} />{/if}
 		<nav aria-label="Views">
-			<a href={base} aria-current={processes ? undefined : 'page'}>Map</a>
+			<a href={base} aria-current={map ? 'page' : undefined}>Map</a>
 			<a href="{base}/processes" aria-current={processes ? 'page' : undefined}>Processes</a>
 		</nav>
 		<ul class="key" aria-label="Who does a step">
@@ -51,7 +54,7 @@
 					</svg>{word}
 				</li>
 			{/each}
-			{#if !processes}
+			{#if map}
 				<li>
 					<svg width="28" height="18" aria-hidden="true">
 						<path class="longest" d="M0 9H28" /><path class="slack" d="M0 9H28" />
@@ -61,9 +64,15 @@
 		</ul>
 	</header>
 
+	{#if live.work?.standing.message}
+		<p class="notice" role="alert">
+			<strong>The work stopped.</strong>
+			{live.work.standing.message}
+		</p>
+	{/if}
 	{#if live.lost}
 		<p class="notice" role="status">
-			swarmit is not answering, so this may be old. Is <code>swarmit map</code> still running?
+			swarmit is not answering, so this may be old. Is it still running in your terminal?
 		</p>
 	{:else if live.error}
 		<div class="notice" role="alert">
@@ -91,7 +100,7 @@
 		{/if}
 	</main>
 
-	{#if live.factory && live.factory.moments.length > 1}
+	{#if live.factory && live.factory.moments.length > 1 && (map || processes)}
 		<Replay moments={live.factory.moments} />
 	{/if}
 </div>

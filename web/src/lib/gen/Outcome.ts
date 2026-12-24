@@ -3,4 +3,4 @@
 /**
  * What happened on a step.
  */
-export type Outcome = "started" | "passed" | "failed";
+export type Outcome = "started" | "passed" | "failed" | "stopped" | "retried" | "paused" | "resumed";

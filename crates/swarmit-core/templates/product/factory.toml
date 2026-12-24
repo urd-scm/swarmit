@@ -1,19 +1,32 @@
 [project]
 name = "My project"
+# base = "main"               # the branch work lands on; the one checked out, if not said
+# setup = "npm ci"            # prepares the fresh copy of the repository each package gets
 
 [limits]
-waiting = 3
+waiting = 3                   # start nothing new while this many packages wait for you
+workers = 2                   # steps that may run at once
+attempts = 3                  # failures in a row before you are asked
+
+[agent.claude]
+cli = "claude"                # your own Claude Code, signed in as you
+# model = "sonnet"
+allow = ["Bash(make test)"]   # what it may run without asking: nobody is there to answer
 
 [default]
 "*" = "feature"
 
 [process.feature]
 about = "Most changes."
-steps = ["build", "check", "review", "approve"]
+steps = ["build", "check", "review", "approve", "land"]
 
 [process.tests-first]
 about = "What must not break: the tests are written, and seen failing, before the code."
-steps = ["tests", "build", "check", "review", "approve"]
+steps = ["tests", "build", "check", "review", "approve", "land"]
+
+[process.idea]
+about = "Something you want, not yet cut into packages. An agent proposes them, you decide."
+steps = ["split", "check-packages", "approve-packages", "land-packages"]
 
 [process.spike]
 about = "A question to answer. It ends in a decision, not in code."
@@ -29,6 +42,31 @@ gives = "report:written"
 does = "human"
 gives = "decision:taken"
 back = "research"
+
+[step.split]
+title = "Cut into packages"
+about = "Writes the packages that together make the idea."
+does = "agent"
+role = "roles/split.md"
+gives = "packages:written"
+
+[step.check-packages]
+does = "command"
+run = "swarmit check"
+gives = "packages:valid"
+back = "split"
+
+[step.approve-packages]
+about = "Once they land, work on them begins."
+does = "human"
+gives = "packages:approved"
+back = "split"
+
+[step.land-packages]
+does = "command"
+run = "swarmit land"
+gives = "packages:landed"
+back = "split"
 
 [step.tests]
 title = "Write tests"
@@ -52,6 +90,7 @@ back = "build"
 about = "Read by an agent that did not write it."
 does = "agent"
 role = "roles/review.md"
+changes = false
 gives = "review:passed"
 back = "build"
 
@@ -60,13 +99,20 @@ does = "human"
 gives = "change:approved"
 back = "build"
 
+[step.land]
+about = "Puts the change on the base branch, as one commit."
+does = "command"
+run = "swarmit land --check 'make test'"
+gives = "change:landed"
+back = "build"
+
 [process.release]
 about = "Puts a version in front of people."
 steps = ["rehearse", "approve-release", "publish"]
 
 [process.incident]
 about = "Something is wrong in production."
-steps = ["find-cause", "build", "check", "approve", "publish"]
+steps = ["find-cause", "build", "check", "approve", "land", "publish"]
 
 [process.announce]
 about = "Tells people about it."
@@ -116,6 +162,7 @@ rollback = "make rollback"
 [step.find-cause]
 does = "agent"
 role = "roles/find-cause.md"
+changes = false
 gives = "cause:found"
 
 [step.draft]

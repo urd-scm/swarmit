@@ -11,4 +11,8 @@ id: string,
 /**
  * What it is.
  */
-about: string, };
+about: string, 
+/**
+ * The environment variables only the commands that act on it are given.
+ */
+secrets: Array<string>, };

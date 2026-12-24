@@ -1,8 +1,9 @@
 //! From a folder of files to a [`Factory`].
 
-use crate::files::{EntryFile, FactoryFile, PackageFile, StepFile};
+use crate::files::{AgentFile, EntryFile, FactoryFile, LineFile, PackageFile, StepFile};
 use crate::model::{
-    Does, Entry, Factory, Package, Problem, Process, Severity, Signal, Status, Step, Target,
+    Agent, Cli, Does, Entry, Factory, Package, Problem, Process, Severity, Signal, Status, Step,
+    Target,
 };
 use crate::{check, glob, state};
 use jiff::Timestamp;
@@ -84,11 +85,20 @@ impl Factory {
             name: file.project.name,
             about: file.project.about,
             waiting_limit: file.limits.waiting,
+            workers: file.limits.workers.unwrap_or(2),
+            attempts: file.limits.attempts.unwrap_or(3).max(1),
+            base: file.project.base,
+            setup: file.project.setup,
+            agents: agents(file.agent),
             processes,
             targets: file
                 .target
                 .into_iter()
-                .map(|(id, t)| Target { id, about: t.about })
+                .map(|(id, t)| Target {
+                    id,
+                    about: t.about,
+                    secrets: t.secrets,
+                })
                 .collect(),
             signals: file
                 .signal
@@ -125,12 +135,39 @@ impl Factory {
     }
 }
 
+fn agents(files: BTreeMap<String, AgentFile>) -> Vec<Agent> {
+    if files.is_empty() {
+        return vec![Agent {
+            id: "claude".into(),
+            cli: Some(Cli::Claude),
+            run: None,
+            model: None,
+            effort: None,
+            allow: Vec::new(),
+        }];
+    }
+    files
+        .into_iter()
+        .map(|(id, a)| Agent {
+            id,
+            cli: a.cli,
+            run: a.run,
+            model: a.model,
+            effort: a.effort,
+            allow: a.allow,
+        })
+        .collect()
+}
+
 fn step(id: String, file: StepFile) -> Step {
     Step {
         title: file.title.unwrap_or_else(|| words(&id)),
         about: file.about,
         does: file.does,
         role: file.role,
+        agent: file.agent,
+        changes: file.changes.unwrap_or(true),
+        minutes: file.minutes.unwrap_or(60),
         run: file.run,
         gives: file.gives.list(),
         needs: file.needs.list(),
@@ -228,7 +265,13 @@ fn packages(
         // A file can go between the listing and the read: an editor saves by renaming.
         let result = fs::read_to_string(&path)
             .map_err(|e| format!("can't be read: {e}"))
-            .and_then(|text| package(id.clone(), &text, rules, &factory.processes));
+            .and_then(|text| {
+                let beside = match fs::read_to_string(path.with_extension("jsonl")) {
+                    Err(e) if e.kind() == io::ErrorKind::NotFound => String::new(),
+                    other => other.map_err(|e| format!("its log can't be read: {e}"))?,
+                };
+                package(id.clone(), &text, &beside, rules, &factory.processes)
+            });
         match result {
             Ok(one) => read.push(one),
             Err(message) => {
@@ -244,6 +287,7 @@ fn packages(
 fn package(
     id: String,
     text: &str,
+    beside: &str,
     rules: &BTreeMap<String, String>,
     processes: &[Process],
 ) -> Result<Read, String> {
@@ -256,8 +300,8 @@ fn package(
     let (process, process_reason) = choose(&file, rules, processes)?;
 
     let done = file.done.as_ref().map(time).transpose()?;
-    let mut times = Vec::new();
-    let mut log = Vec::new();
+    // What people wrote in the file comes first, then what swarmit added beside it.
+    let mut entries = Vec::new();
     for EntryFile {
         at,
         step,
@@ -266,7 +310,21 @@ fn package(
         note,
     } in file.log
     {
-        let at = time(&at)?;
+        entries.push((time(&at)?, step, result, by, note));
+    }
+    for (number, line) in beside.lines().enumerate().filter(|(_, l)| !l.is_empty()) {
+        let wrong = |e: String| format!("line {} of its log: {e}", number + 1);
+        let line: LineFile = serde_json::from_str(line).map_err(|e| wrong(e.to_string()))?;
+        let at = line
+            .at
+            .parse()
+            .map_err(|_| wrong(format!("{} is not a time", line.at)))?;
+        entries.push((at, line.step, line.result, line.by, line.note));
+    }
+
+    let mut times = Vec::new();
+    let mut log = Vec::new();
+    for (at, step, result, by, note) in entries {
         if times.last().is_some_and(|before| *before > at) {
             return Err(format!("its log goes back in time at {at}"));
         }

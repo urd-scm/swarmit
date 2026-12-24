@@ -27,6 +27,18 @@ does: Does,
  */
 role: string | null, 
 /**
+ * The agent that does it, when it names one.
+ */
+agent: string | null, 
+/**
+ * Whether an agent may change files here. A reviewer may not.
+ */
+changes: boolean, 
+/**
+ * How long it may take.
+ */
+minutes: number, 
+/**
  * The command to run.
  */
 run: string | null, 

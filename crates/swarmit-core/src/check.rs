@@ -39,6 +39,25 @@ pub(crate) fn factory(
             problems.push(Problem::error(format!("process {}", process.id), message));
         }
     }
+    for agent in &factory.agents {
+        if agent.cli.is_some() == agent.run.is_some() {
+            problems.push(Problem::error(
+                format!("agent {}", agent.id),
+                "needs either `cli`, a program swarmit knows, or `run`, a command",
+            ));
+        }
+    }
+    for step in steps.values().filter(|s| s.does == Does::Agent) {
+        if factory.agent_of(step).is_none() {
+            problems.push(Problem::error(
+                format!("step {}", step.id),
+                match &step.agent {
+                    Some(name) => format!("is for \"{name}\", which has no [agent.{name}]"),
+                    None => "doesn't say which agent does it, and none is named \"default\"".into(),
+                },
+            ));
+        }
+    }
     let known = |name: &str| factory.processes.iter().any(|p| p.id == name);
     for signal in &factory.signals {
         let about = format!("signal {}", signal.id);
@@ -87,6 +106,9 @@ fn one_step(step: &Step, targets: &BTreeSet<&str>, folder: &Path) -> Vec<String>
     }
     if step.does != Does::Command && step.run.is_some() {
         wrong.push("has a `run`, which only a command does".into());
+    }
+    if step.does != Does::Agent && step.agent.is_some() {
+        wrong.push("names an agent, and none does it".into());
     }
     if step.does == Does::Command && step.role.is_some() {
         wrong.push("has a `role`, which a command doesn't read".into());
@@ -145,10 +167,7 @@ fn one_process(process: &Process) -> Vec<String> {
             ));
         }
         approved |= step.does == Does::Human;
-        if matches!(step.effect, Effect::Permanent | Effect::Money)
-            && !approved
-            && step.unattended.is_none()
-        {
+        if step.is_final() && !approved && step.unattended.is_none() {
             wrong.push(format!(
                 "reaches \"{}\", which can't be undone, with no person before it: add a step a \
                  person does, or say why none is needed with `unattended`",
@@ -167,6 +186,6 @@ fn repeated<'a>(before: &'a [Step], back: &str) -> Option<&'a str> {
     before[from..]
         .iter()
         .take_while(|s| s.does != Does::Human)
-        .find(|s| matches!(s.effect, Effect::Permanent | Effect::Money) && s.unattended.is_none())
+        .find(|s| s.is_final() && s.unattended.is_none())
         .map(|s| s.id.as_str())
 }

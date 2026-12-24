@@ -5,6 +5,7 @@
 	import Canvas from '#lib/components/Canvas.svelte';
 	import Panel from '#lib/components/Panel.svelte';
 	import { circuit, SIZES, type PlacedStep } from '#lib/circuit.ts';
+	import { beadOf } from '#lib/words.ts';
 	import { live } from '#lib/live.svelte.ts';
 	import type { BeadState, Effect, Package } from '#lib/types.ts';
 
@@ -37,8 +38,10 @@
 		money: 'Spends money.'
 	};
 	const STATE_ORDER = ['waiting', 'running', 'ready'] as const;
-	const stateOf = (packages: Package[]): BeadState =>
-		STATE_ORDER.find((status) => packages.some((p) => p.status === status)) ?? 'ahead';
+	const stateOf = (packages: Package[]): BeadState => {
+		const states = packages.map(beadOf);
+		return STATE_ORDER.find((state) => states.includes(state)) ?? 'ahead';
+	};
 	const link = (process: string, at: PlacedStep) =>
 		`?process=${encodeURIComponent(process)}&step=${encodeURIComponent(at.step.id)}`;
 	const other = (id: string | null) => target !== null && target !== id;

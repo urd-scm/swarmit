@@ -661,6 +661,7 @@ dependencies = [
  "serde",
  "serde_json",
  "swarmit-core",
+ "swarmit-runner",
  "swarmit-server",
  "tempfile",
  "tokio",
@@ -672,6 +673,21 @@ version = "0.1.0"
 dependencies = [
  "jiff",
  "serde",
+ "serde_json",
+ "tempfile",
+ "toml",
+ "ts-rs",
+]
+
+[[package]]
+name = "swarmit-runner"
+version = "0.1.0"
+dependencies = [
+ "jiff",
+ "rustix",
+ "serde",
+ "serde_json",
+ "swarmit-core",
  "tempfile",
  "toml",
  "ts-rs",
@@ -686,6 +702,7 @@ dependencies = [
  "serde",
  "serde_json",
  "swarmit-core",
+ "swarmit-runner",
  "tempfile",
  "tokio",
  "tokio-stream",

@@ -1,4 +1,4 @@
-import type { Factory } from './types';
+import type { Act, Factory, Work } from './types';
 
 export interface Listed {
 	id: string;
@@ -6,11 +6,24 @@ export interface Listed {
 	about: string;
 }
 
+export interface Failure {
+	error: string;
+}
+
+export const failed = (answer: unknown): answer is Failure =>
+	typeof answer === 'object' && answer !== null && 'error' in answer;
+
+async function ask<T>(path: string, init?: RequestInit): Promise<T | Failure> {
+	return (await (await fetch(path, init)).json()) as T | Failure;
+}
+
 /** The factory on screen, kept level with its files, now or at a past moment. */
 export class Live {
 	list = $state<Listed[]>([]);
 	factory = $state.raw<Factory | null>(null);
 	error = $state<string | null>(null);
+	/** The work under way, or null when swarmit only shows. */
+	work = $state.raw<Work | null>(null);
 	/** The moment shown, or null for now. */
 	at = $state<string | null>(null);
 	/** Whether the server can no longer be reached: what is shown may be old. */
@@ -24,6 +37,7 @@ export class Live {
 			this.#id = id;
 			this.at = null;
 			this.factory = null;
+			this.work = null;
 		}
 		await this.read();
 	}
@@ -33,16 +47,43 @@ export class Live {
 		await this.read();
 	}
 
+	get #path() {
+		return `/api/factories/${encodeURIComponent(this.#id)}`;
+	}
+
+	/** Asks something of a package, such as its change or its runs. */
+	of<T>(item: string, what: string): Promise<T | Failure> {
+		return ask<T>(`${this.#path}/packages/${encodeURIComponent(item)}/${what}`);
+	}
+
+	/** Does something, and shows what came of it. */
+	async send<T = null>(what: string, body: object): Promise<T | Failure> {
+		const answer = await ask<T>(`${this.#path}/${what}`, {
+			method: 'POST',
+			headers: { 'content-type': 'application/json' },
+			body: JSON.stringify(body)
+		}).catch(() => ({ error: 'swarmit is not answering' }));
+		await this.read();
+		return answer;
+	}
+
+	act(item: string, act: Act) {
+		return this.send(`packages/${encodeURIComponent(item)}`, act);
+	}
+
 	async read() {
 		// Answers can come back in another order than they were asked.
 		const asked = ++this.#asked;
 		const at = this.at === null ? '' : `?at=${encodeURIComponent(this.at)}`;
 		try {
-			const answer = await fetch(`/api/factories/${encodeURIComponent(this.#id)}${at}`);
-			const body = (await answer.json()) as Factory | { error: string };
+			const [body, work] = await Promise.all([
+				ask<Factory>(`${this.#path}${at}`),
+				ask<Work | null>(`${this.#path}/work`)
+			]);
 			if (asked !== this.#asked) return;
+			this.work = failed(work) ? null : work;
 			this.lost = false;
-			if ('error' in body) {
+			if (failed(body)) {
 				this.error = body.error;
 			} else {
 				this.error = null;

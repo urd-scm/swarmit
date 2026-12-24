@@ -17,9 +17,19 @@ export default defineConfig({
 		// The tests that write to the shared files run once.
 		{ name: 'firefox', use: { ...devices['Desktop Firefox'] }, grepInvert: /@writes/ }
 	],
-	webServer: {
-		command: `rm -rf test-results/factories && mkdir -p test-results/factories && cp -r ../examples/* test-results/factories && cp -r ../examples/forge test-results/factories/live && cp -r ../examples/forge test-results/factories/broken && ../target/debug/swarmit map --port ${PORT} test-results/factories/tidelog test-results/factories/urd test-results/factories/live test-results/factories/broken`,
-		url: `http://localhost:${PORT}`,
-		reuseExistingServer: false
-	}
+	webServer: [
+		{
+			command: `rm -rf test-results/factories && mkdir -p test-results/factories && cp -r ../examples/* test-results/factories && cp -r ../examples/forge test-results/factories/live && cp -r ../examples/forge test-results/factories/broken && ../target/debug/swarmit map --port ${PORT} test-results/factories/tidelog test-results/factories/urd test-results/factories/live test-results/factories/broken`,
+			url: `http://localhost:${PORT}`,
+			reuseExistingServer: false
+		},
+		{
+			command:
+				'sh e2e/project.sh test-results/work && ../target/debug/swarmit work --port 4698 test-results/work',
+			url: 'http://localhost:4698',
+			stdout: 'pipe',
+			wait: { stdout: /key\/(?<SWARMIT_KEY>\w+)/ },
+			reuseExistingServer: false
+		}
+	]
 });

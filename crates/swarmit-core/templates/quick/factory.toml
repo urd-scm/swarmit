@@ -1,9 +1,21 @@
 [project]
 name = "My project"
+# base = "main"               # the branch work lands on; the one checked out, if not said
+# setup = "npm ci"            # prepares the fresh copy of the repository each package gets
+
+[limits]
+waiting = 3                   # start nothing new while this many packages wait for you
+workers = 2                   # steps that may run at once
+attempts = 3                  # failures in a row before you are asked
+
+[agent.claude]
+cli = "claude"                # your own Claude Code, signed in as you
+# model = "sonnet"
+allow = ["Bash(make test)"]   # what it may run without asking: nobody is there to answer
 
 [process.quick]
-about = "Every change: built, checked, approved."
-steps = ["build", "check", "approve"]
+about = "Every change: built, checked, approved, landed."
+steps = ["build", "check", "approve", "land"]
 
 [step.build]
 about = "Makes the change the package describes."
@@ -22,4 +34,11 @@ back = "build"
 about = "A person reads the change."
 does = "human"
 gives = "change:approved"
+back = "build"
+
+[step.land]
+about = "Puts the change on the base branch, as one commit."
+does = "command"
+run = "swarmit land --check 'make test'"
+gives = "change:landed"
 back = "build"

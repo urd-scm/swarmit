@@ -3,4 +3,4 @@
 /**
  * Where a package stands.
  */
-export type Status = "done" | "running" | "ready" | "waiting" | "blocked" | "held" | "paused";
+export type Status = "done" | "running" | "ready" | "waiting" | "blocked" | "held" | "stuck" | "paused";

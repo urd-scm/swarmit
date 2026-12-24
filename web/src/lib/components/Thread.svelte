@@ -1,6 +1,7 @@
 <!-- A package's thread through its steps: woven up to where it is, slack after. -->
 <script lang="ts">
 	import type { BeadState, Package, Step } from '#lib/types.ts';
+	import { beadOf } from '#lib/words.ts';
 	import Bead from './Bead.svelte';
 
 	let { item, steps, width }: { item: Package; steps: Step[]; width: number } = $props();
@@ -13,9 +14,7 @@
 	function state(i: number): BeadState {
 		if (i < item.step) return 'passed';
 		if (i > item.step) return 'ahead';
-		return item.status === 'running' || item.status === 'waiting' || item.status === 'ready'
-			? item.status
-			: 'ahead';
+		return beadOf(item);
 	}
 </script>
 

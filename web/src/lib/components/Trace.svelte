@@ -1,7 +1,8 @@
 <!-- The steps of a package from top to bottom, and the way it really took through them. -->
 <script lang="ts">
 	import { trace } from '#lib/trace.ts';
-	import type { BeadState, Package, Process } from '#lib/types.ts';
+	import type { Package, Process } from '#lib/types.ts';
+	import { beadOf } from '#lib/words.ts';
 	import Bead from './Bead.svelte';
 
 	let { item, process }: { item: Package; process: Process } = $props();
@@ -28,11 +29,7 @@
 	});
 	const now = $derived<number>(LEFT + failures * aside);
 
-	const current = $derived<BeadState>(
-		item.status === 'running' || item.status === 'waiting' || item.status === 'ready'
-			? item.status
-			: 'ahead'
-	);
+	const current = $derived(beadOf(item));
 </script>
 
 <div class="trace" style:--row="{ROW}px" style:--width="{width}px">
