@@ -4,5 +4,6 @@ package-lock.json
 # Generated
 /src/lib/gen/
 /build/
+/.svelte-kit/
 /test-results/
 /playwright-report/
