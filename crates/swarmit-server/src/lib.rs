@@ -6,7 +6,10 @@
 //! machine, and one that could reach the server must not be able to approve its own work.
 
 mod interface;
+mod projects;
 mod watch;
+
+pub use projects::{Folder, Listed, Projects};
 
 use axum::extract::rejection::JsonRejection;
 use axum::extract::{Path, Query, Request, State};
@@ -18,90 +21,42 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde::Deserialize;
 use serde_json::json;
-use std::collections::BTreeMap;
 use std::convert::Infallible;
-use std::path::PathBuf;
 use std::sync::Arc;
+use swarmit_core::templates::TEMPLATES;
 use swarmit_core::{Factory, LoadError};
-use swarmit_runner::{Act, Draft, Runner};
+use swarmit_runner::{Act, Draft, NewProject, Runner};
 use tokio::net::TcpListener;
-use tokio::sync::broadcast;
 use tokio_stream::wrappers::BroadcastStream;
 use tokio_stream::{Stream, StreamExt};
 
-/// A factory's folder, and its name in addresses.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Served {
-    /// Its name in addresses.
-    pub id: String,
-    /// Where its files are.
-    pub folder: PathBuf,
-}
+type Shared = Projects;
 
-/// The workers of the factories served, and the key a person needs to act.
-#[derive(Default)]
-pub struct Work {
-    /// The worker of each factory, by its name in addresses.
-    pub runners: BTreeMap<String, Arc<Runner>>,
-    /// What the address swarmit prints holds.
-    pub key: String,
-}
-
-struct Shared {
-    factories: Vec<Served>,
-    work: Work,
-    changes: broadcast::Sender<String>,
-}
-
-/// The names in addresses of some folders: each folder's own name, numbered if taken.
-pub fn name_folders(folders: Vec<PathBuf>) -> Vec<Served> {
-    let mut served: Vec<Served> = Vec::new();
-    for folder in folders {
-        let full = folder.canonicalize().unwrap_or_else(|_| folder.clone());
-        let name = full
-            .file_name()
-            .map_or("factory".into(), |n| n.to_string_lossy().into_owned());
-        let mut id = name.clone();
-        let mut number = 1;
-        while served.iter().any(|s| s.id == id) {
-            number += 1;
-            id = format!("{name}-{number}");
-        }
-        served.push(Served { id, folder });
-    }
-    served
-}
-
-/// Serves factories until the future is dropped. What is sent to `changes`, the name of a
-/// factory, tells the pages that it changed.
+/// Serves projects until the future is dropped.
 ///
 /// # Errors
 ///
 /// When the system stops the listener.
-pub async fn serve(
-    listener: TcpListener,
-    factories: Vec<Served>,
-    work: Work,
-    changes: broadcast::Sender<String>,
-) -> std::io::Result<()> {
-    tokio::spawn(watch::watch(factories.clone(), changes.clone()));
-    axum::serve(listener, router(factories, work, changes)).await
+pub async fn serve(listener: TcpListener, projects: Arc<Projects>) -> std::io::Result<()> {
+    tokio::spawn(watch::watch(projects.clone()));
+    axum::serve(listener, router(projects)).await
 }
 
-fn router(factories: Vec<Served>, work: Work, changes: broadcast::Sender<String>) -> Router {
-    let shared = Arc::new(Shared {
-        factories,
-        work,
-        changes,
-    });
+fn router(shared: Arc<Projects>) -> Router {
     // Everything that acts is here, behind the key.
     let acts = Router::new()
         .route("/api/factories/{id}/work", post(set_work))
         .route("/api/factories/{id}/packages", post(create))
         .route("/api/factories/{id}/packages/{package}", post(act))
+        .route("/api/factories/{id}/packages/{package}/edit", post(edit))
+        .route("/api/factories/{id}/close", post(close))
+        .route("/api/projects", post(start))
+        .route("/api/projects/open", post(open))
+        .route("/api/folders", get(folders))
         .layer(middleware::from_fn_with_state(shared.clone(), key_only));
     Router::new()
         .route("/api/factories", get(list))
+        .route("/api/start", get(before_start))
         .route("/api/factories/{id}", get(one))
         .route("/api/factories/{id}/work", get(work_of))
         .route("/api/factories/{id}/packages/{package}/change", get(change))
@@ -157,8 +112,8 @@ fn has_key(shared: &Shared, request: &Request) -> bool {
         .filter_map(|c| c.to_str().ok())
         .flat_map(|c| c.split(';'))
         .filter_map(|c| c.trim().split_once('='))
-        .any(|(n, value)| n == name && value == shared.work.key);
-    given && !shared.work.key.is_empty()
+        .any(|(n, value)| n == name && value == shared.key);
+    given && !shared.key.is_empty()
 }
 
 /// Lets through who has the key. The cookie is never sent for another site's page, so such a
@@ -178,7 +133,7 @@ async fn take_key(
     Path(key): Path<String>,
     request: Request,
 ) -> Response {
-    if shared.work.key.is_empty() || key != shared.work.key {
+    if shared.key.is_empty() || key != shared.key {
         return refuse(
             StatusCode::FORBIDDEN,
             "this key is of an earlier start of swarmit",
@@ -206,15 +161,11 @@ async fn ask<T: Send + 'static>(
     id: &str,
     question: impl FnOnce(&Arc<Runner>) -> Result<T, String> + Send + 'static,
 ) -> Result<T, Response> {
-    let Some(runner) = shared.work.runners.get(id).cloned() else {
+    let Some(runner) = shared.get(id).and_then(|p| p.runner) else {
         let message = "swarmit only shows this factory: start it with `swarmit work`";
         return Err(refuse(StatusCode::CONFLICT, message));
     };
-    match tokio::task::spawn_blocking(move || question(&runner)).await {
-        Ok(Ok(answer)) => Ok(answer),
-        Ok(Err(message)) => Err(refuse(StatusCode::CONFLICT, &message)),
-        Err(e) => Err(refuse(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string())),
-    }
+    aside(move || question(&runner)).await
 }
 
 fn answer<T: serde::Serialize>(result: Result<T, Response>) -> Response {
@@ -227,7 +178,7 @@ async fn work_of(
     Path(id): Path<String>,
     request: Request,
 ) -> Response {
-    if !shared.work.runners.contains_key(&id) {
+    if shared.get(&id).is_none_or(|p| p.runner.is_none()) {
         return Json(serde_json::Value::Null).into_response();
     }
     let may_act = has_key(&shared, &request);
@@ -326,15 +277,85 @@ async fn lines(
 }
 
 async fn list(State(shared): State<Arc<Shared>>) -> Response {
-    let listed = shared.factories.iter().map(|served| {
-        // One whose file is broken is still listed, so that its page can say what is wrong.
-        let (name, about) = Factory::load(&served.folder, None).map_or_else(
-            |_| (served.id.clone(), String::new()),
-            |f| (f.name, f.about),
-        );
-        json!({ "id": served.id, "name": name, "about": about })
-    });
-    Json(listed.collect::<Vec<_>>()).into_response()
+    answer(aside(move || Ok(shared.list())).await)
+}
+
+/// Runs something that reads files or runs git, off the threads that answer.
+async fn aside<T: Send + 'static>(
+    work: impl FnOnce() -> Result<T, String> + Send + 'static,
+) -> Result<T, Response> {
+    match tokio::task::spawn_blocking(work).await {
+        Ok(Ok(value)) => Ok(value),
+        Ok(Err(message)) => Err(refuse(StatusCode::CONFLICT, &message)),
+        Err(e) => Err(refuse(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string())),
+    }
+}
+
+/// What a person can start from, and whether this browser may.
+async fn before_start(State(shared): State<Arc<Shared>>, request: Request) -> Response {
+    let templates: Vec<_> = TEMPLATES
+        .iter()
+        .map(|t| json!({ "name": t.name, "about": t.about }))
+        .collect();
+    let (works, may_act) = (!shared.key.is_empty(), has_key(&shared, &request));
+    Json(json!({ "works": works, "may_act": may_act, "templates": templates })).into_response()
+}
+
+async fn start(State(shared): State<Arc<Shared>>, new: Body<NewProject>) -> Response {
+    let new = match body(new) {
+        Ok(new) => new,
+        Err(refusal) => return refusal,
+    };
+    let made = aside(move || shared.start(new)).await;
+    answer(made.map(|id| json!({ "id": id })))
+}
+
+#[derive(Deserialize)]
+struct Open {
+    folder: String,
+}
+
+async fn open(State(shared): State<Arc<Shared>>, wanted: Body<Open>) -> Response {
+    let wanted = match body(wanted) {
+        Ok(wanted) => wanted,
+        Err(refusal) => return refusal,
+    };
+    let opened = aside(move || shared.open(&projects::whole(&wanted.folder)?)).await;
+    answer(opened.map(|id| json!({ "id": id })))
+}
+
+async fn close(State(shared): State<Arc<Shared>>, Path(id): Path<String>) -> Response {
+    answer(aside(move || shared.close(&id)).await)
+}
+
+#[derive(Deserialize)]
+struct Begins {
+    #[serde(default)]
+    path: String,
+}
+
+async fn folders(Query(begins): Query<Begins>) -> Response {
+    answer(aside(move || Ok(projects::folders(&begins.path))).await)
+}
+
+#[derive(Deserialize)]
+struct Edit {
+    was: Draft,
+    now: Draft,
+}
+
+async fn edit(
+    State(shared): State<Arc<Shared>>,
+    Path((id, package)): Path<(String, String)>,
+    edit: Body<Edit>,
+) -> Response {
+    let edit = match body(edit) {
+        Ok(edit) => edit,
+        Err(refusal) => return refusal,
+    };
+    let edited =
+        move |r: &Arc<Runner>| swarmit_runner::edit(r.folder(), &package, &edit.was, &edit.now);
+    answer(ask(&shared, &id, edited).await)
 }
 
 #[derive(Deserialize)]
@@ -347,7 +368,7 @@ async fn one(
     Path(id): Path<String>,
     Query(moment): Query<Moment>,
 ) -> Response {
-    let Some(served) = shared.factories.iter().find(|served| served.id == id) else {
+    let Some(served) = shared.get(&id) else {
         let message = format!("no factory is named \"{id}\" here");
         return (StatusCode::NOT_FOUND, Json(json!({ "error": message }))).into_response();
     };
@@ -385,26 +406,37 @@ mod tests {
     const TOML: &str = "[project]\nname = \"Test\"\n[process.p]\nsteps = [\"s\"]\n\
                         [step.s]\ndoes = \"human\"\ngives = \"ok\"\n";
 
-    fn folder() -> tempfile::TempDir {
-        let dir = tempfile::tempdir().unwrap();
+    /// A folder named "test", for as long as this lives.
+    struct Dir(tempfile::TempDir);
+
+    impl Dir {
+        fn path(&self) -> std::path::PathBuf {
+            self.0.path().join("test")
+        }
+    }
+
+    fn folder() -> Dir {
+        let dir = Dir(tempfile::tempdir().unwrap());
+        fs::create_dir(dir.path()).unwrap();
         fs::write(dir.path().join("factory.toml"), TOML).unwrap();
         dir
     }
 
+    /// One folder, only shown.
+    fn shown(folder: &std::path::Path) -> Arc<Projects> {
+        let projects = Projects::new(String::new(), None);
+        projects.open(folder).unwrap();
+        Arc::new(projects)
+    }
+
     async fn get_page(folder: &std::path::Path, host: &str, path: &str) -> (StatusCode, String) {
-        let served = vec![Served {
-            id: "test".into(),
-            folder: folder.into(),
-        }];
+        let projects = shown(folder);
         let request = Request::builder()
             .uri(path)
             .header("host", host)
             .body(axum::body::Body::empty())
             .unwrap();
-        let answer = router(served, Work::default(), broadcast::channel(4).0)
-            .oneshot(request)
-            .await
-            .unwrap();
+        let answer = router(projects).oneshot(request).await.unwrap();
         let status = answer.status();
         let body = answer.into_body().collect().await.unwrap().to_bytes();
         (status, String::from_utf8_lossy(&body).into_owned())
@@ -413,7 +445,8 @@ mod tests {
     #[tokio::test]
     async fn a_factory_is_served_and_its_failures_say_why() {
         let dir = folder();
-        let get = |path| get_page(dir.path(), "localhost:4600", path);
+        let at = dir.path();
+        let get = |path| get_page(&at, "localhost:4600", path);
         assert!(get("/api/factories").await.1.contains("\"name\":\"Test\""));
         assert!(
             get("/api/factories/test")
@@ -451,7 +484,7 @@ mod tests {
         let request = Request::builder()
             .uri("/api/changes")
             .header("host", "localhost");
-        let router = router(Vec::new(), Work::default(), broadcast::channel(4).0);
+        let router = router(Arc::new(Projects::new(String::new(), None)));
         let answer = router
             .oneshot(request.body(axum::body::Body::empty()).unwrap())
             .await
@@ -493,16 +526,9 @@ mod tests {
                 .status();
             assert!(git.unwrap().success());
         }
-        let runner = Runner::open(dir.path(), Box::new(|| {})).unwrap();
-        let served = vec![Served {
-            id: "test".into(),
-            folder: dir.path().into(),
-        }];
-        let work = Work {
-            runners: BTreeMap::from([("test".into(), runner)]),
-            key: "k3y".into(),
-        };
-        let router = router(served, work, broadcast::channel(4).0);
+        let projects = Projects::new("k3y".into(), None);
+        projects.open(&dir.path()).unwrap();
+        let router = router(Arc::new(projects));
         let send = async |method: &str, path: &str, cookie: &str, body: &str| {
             let request = Request::builder()
                 .method(method)
@@ -581,7 +607,7 @@ mod tests {
             ("localhost.evil.example:4600", StatusCode::FORBIDDEN),
         ] {
             assert_eq!(
-                get_page(dir.path(), host, "/api/factories").await.0,
+                get_page(&dir.path(), host, "/api/factories").await.0,
                 expected,
                 "{host}"
             );
@@ -591,12 +617,9 @@ mod tests {
     #[tokio::test]
     async fn a_change_to_any_file_is_told() {
         let dir = folder();
-        let (sender, mut changes) = broadcast::channel(4);
-        let served = vec![Served {
-            id: "test".into(),
-            folder: dir.path().into(),
-        }];
-        tokio::spawn(watch::watch(served, sender));
+        let projects = shown(&dir.path());
+        let mut changes = projects.changes.subscribe();
+        tokio::spawn(watch::watch(projects));
         tokio::time::sleep(Duration::from_millis(100)).await;
         fs::create_dir(dir.path().join("packages")).unwrap();
         fs::write(
@@ -609,9 +632,73 @@ mod tests {
     }
 
     #[test]
-    fn two_folders_of_one_name_have_two_addresses() {
-        let names = name_folders(vec!["/x/app".into(), "/y/app".into(), "/y/web".into()]);
-        let ids: Vec<_> = names.into_iter().map(|s| s.id).collect();
-        assert_eq!(ids, ["app", "app-2", "web"]);
+    fn projects_are_started_remembered_and_closed() {
+        let dir = tempfile::tempdir().unwrap();
+        let at = |name: &str| dir.path().join(name);
+        let open = || Projects::new("k3y".into(), Some(at("state/projects")));
+        let new = |folder: &str, template: &str| NewProject {
+            folder: at(folder).to_string_lossy().into_owned(),
+            name: "The \"app\"".into(),
+            template: template.into(),
+            repository: None,
+        };
+        let projects = open();
+        assert!(projects.start(new("x/app", "huge")).is_err());
+        // Without an identity git refuses to commit, so these folders have one.
+        for folder in ["x/app", "y/app"] {
+            fs::create_dir_all(at(folder)).unwrap();
+            for words in [
+                &["init", "-q", "-b", "main"][..],
+                &["config", "user.name", "Ada"],
+                &["config", "user.email", "ada@example.com"],
+                &["config", "commit.gpgsign", "false"],
+            ] {
+                let git = std::process::Command::new("git")
+                    .arg("-C")
+                    .arg(at(folder))
+                    .args(words)
+                    .status();
+                assert!(git.unwrap().success());
+            }
+        }
+        fs::write(at("x/app/mine.txt"), "").unwrap();
+        assert_eq!(projects.start(new("x/app", "software")).unwrap(), "app");
+        assert_eq!(projects.start(new("y/app", "quick")).unwrap(), "app-2");
+        assert!(projects.start(new("x/app", "quick")).is_err(), "taken");
+        let app = &projects.list()[0];
+        assert_eq!((app.name.as_str(), app.packages.len()), ("The \"app\"", 1));
+        let status = std::process::Command::new("git")
+            .arg("-C")
+            .arg(at("x/app"))
+            .args(["status", "--short"])
+            .output();
+        let status = String::from_utf8(status.unwrap().stdout).unwrap();
+        assert_eq!(status, "?? mine.txt\n", "only its own files are committed");
+
+        projects.close("app").unwrap();
+        assert!(at("x/app/factory.toml").exists());
+        assert_eq!(open().remembered(), [at("y/app").canonicalize().unwrap()]);
+        // Closed, another can work in it.
+        assert_eq!(projects.open(&at("x/app")).unwrap(), "app");
+        assert!(projects.open(&at("x")).is_err());
+    }
+
+    #[test]
+    fn folders_are_found_from_how_their_path_begins() {
+        let dir = tempfile::tempdir().unwrap();
+        for name in ["Code", "cairn", "other", ".hidden"] {
+            fs::create_dir(dir.path().join(name)).unwrap();
+        }
+        fs::write(dir.path().join("cairn/factory.toml"), "").unwrap();
+        let found = |begins: &str| -> Vec<(String, bool)> {
+            projects::folders(&format!("{}/{begins}", dir.path().display()))
+                .into_iter()
+                .map(|f| (f.path.rsplit('/').next().unwrap().into(), f.factory))
+                .collect()
+        };
+        assert_eq!(found("c"), [("Code".into(), false), ("cairn".into(), true)]);
+        assert_eq!(found("").len(), 3);
+        assert_eq!(found(".h").len(), 1);
+        assert_eq!(projects::folders("not/whole"), []);
     }
 }

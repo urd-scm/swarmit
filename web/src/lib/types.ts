@@ -6,6 +6,8 @@ export type { Effect } from './gen/Effect';
 export type { Entry } from './gen/Entry';
 export type { Draft } from './gen/Draft';
 export type { Factory } from './gen/Factory';
+export type { Folder } from './gen/Folder';
+export type { Listed } from './gen/Listed';
 export type { Line } from './gen/Line';
 export type { Package } from './gen/Package';
 export type { Process } from './gen/Process';

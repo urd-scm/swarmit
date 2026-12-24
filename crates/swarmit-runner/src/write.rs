@@ -4,9 +4,10 @@ use crate::log;
 use serde::Deserialize;
 use std::fmt::Write as _;
 use std::fs::{self, OpenOptions};
-use std::io::{ErrorKind, Write as _};
+use std::io::{self, ErrorKind, Write as _};
 use std::path::Path;
-use swarmit_core::{Factory, Outcome};
+use swarmit_core::{Factory, Outcome, Status};
+use toml_edit::{Array, DocumentMut, value};
 use ts_rs::TS;
 
 /// A package to write.
@@ -38,20 +39,7 @@ pub fn create(folder: &Path, draft: &Draft) -> Result<String, String> {
     if slug.is_empty() {
         return Err("give it a title".into());
     }
-    if let Some(need) = draft
-        .needs
-        .iter()
-        .find(|need| !factory.packages.iter().any(|p| p.id == **need))
-    {
-        return Err(format!("no package is named \"{need}\""));
-    }
-    if let Some(process) = draft
-        .process
-        .as_ref()
-        .filter(|name| !factory.processes.iter().any(|p| p.id == **name))
-    {
-        return Err(format!("no process is named \"{process}\""));
-    }
+    known(&factory, draft)?;
     let text = |value: &str| toml::Value::from(value).to_string();
     let list = |values: &[String]| toml::Value::from(values.to_vec()).to_string();
     let mut file = format!("+++\ntitle = {}\n", text(title));
@@ -84,6 +72,113 @@ pub fn create(folder: &Path, draft: &Draft) -> Result<String, String> {
             Err(e) => return Err(format!("can't write {}: {e}", path.display())),
         }
     }
+}
+
+/// Refuses a package that names what doesn't exist.
+fn known(factory: &Factory, draft: &Draft) -> Result<(), String> {
+    if let Some(need) = draft
+        .needs
+        .iter()
+        .find(|need| !factory.packages.iter().any(|p| p.id == **need))
+    {
+        return Err(format!("no package is named \"{need}\""));
+    }
+    if let Some(process) = draft
+        .process
+        .as_ref()
+        .filter(|name| !factory.processes.iter().any(|p| p.id == **name))
+    {
+        return Err(format!("no process is named \"{process}\""));
+    }
+    Ok(())
+}
+
+/// Changes a package's file as a person asked, and leaves the rest of it as it is. `was` is
+/// what they saw: the file may have changed since in their editor.
+///
+/// # Errors
+///
+/// When it changed since, when it is too late to, or when it names something that doesn't
+/// exist.
+pub fn edit(folder: &Path, id: &str, was: &Draft, draft: &Draft) -> Result<(), String> {
+    let factory = Factory::load(folder, None).map_err(|e| e.to_string())?;
+    let package = factory
+        .packages
+        .iter()
+        .find(|p| p.id == id)
+        .ok_or_else(|| format!("no package is named \"{id}\""))?;
+    match package.status {
+        Status::Done => return Err("it is done: write a new package instead".into()),
+        Status::Running => return Err("a step of it runs now: stop it first".into()),
+        _ => {}
+    }
+    if package.title != was.title
+        || package.body.trim() != was.body.trim()
+        || package.needs != was.needs
+        || package.touches != was.touches
+    {
+        return Err("its file changed since you opened this page: load it again".into());
+    }
+    if draft.title.trim().is_empty() {
+        return Err("give it a title".into());
+    }
+    if draft.needs.iter().any(|need| need == id) {
+        return Err("it can't need itself".into());
+    }
+    known(&factory, draft)?;
+    let process = draft.process.as_ref().filter(|p| **p != package.process);
+    if process.is_some() && !package.log.is_empty() {
+        return Err("it has begun its process: it can't take another".into());
+    }
+    rewrite(folder, id, |head| {
+        head["title"] = value(draft.title.trim());
+        if draft.needs != was.needs {
+            head["needs"] = value(draft.needs.iter().collect::<Array>());
+        }
+        if draft.touches != was.touches {
+            head["touches"] = value(draft.touches.iter().collect::<Array>());
+        }
+        if let Some(process) = process {
+            head["process"] = value(process);
+        }
+        (draft.body.trim() != was.body.trim()).then(|| draft.body.trim().to_owned())
+    })
+}
+
+/// Takes `paused` out of a package's file.
+pub(crate) fn unpause(folder: &Path, id: &str) -> Result<(), String> {
+    rewrite(folder, id, |head| {
+        head.remove("paused");
+        None
+    })
+}
+
+/// Changes the head of a package's file, and its text if a new one is given. The order and
+/// the comments of the head stay.
+fn rewrite(
+    folder: &Path,
+    id: &str,
+    change: impl FnOnce(&mut DocumentMut) -> Option<String>,
+) -> Result<(), String> {
+    let path = Factory::packages_folder(folder).join(format!("{id}.md"));
+    let fail = |e: io::Error| format!("can't change {}: {e}", path.display());
+    let file = fs::read_to_string(&path).map_err(fail)?;
+    let (head, body) = file
+        .strip_prefix("+++")
+        .and_then(|rest| rest.split_once("\n+++"))
+        .ok_or("its file has no head between two lines of +++")?;
+    let mut head: DocumentMut = format!("{}\n", head.trim_start())
+        .parse()
+        .map_err(|e| format!("{e}"))?;
+    let new = change(&mut head).map(|text| format!("\n\n{text}\n"));
+    let text = format!("+++\n{head}+++{}", new.as_deref().unwrap_or(body));
+    if text == file {
+        return Ok(());
+    }
+    // Whole or not at all: a file cut short would lose the person's plan.
+    let beside = path.with_extension("md.new");
+    fs::write(&beside, text).map_err(fail)?;
+    fs::rename(&beside, &path).map_err(fail)
 }
 
 /// Proposes the package a signal opens. It waits for a person to accept it: the world may

@@ -25,6 +25,7 @@
 <div class="page">
 	<header>
 		<div class="who">
+			<a href="/">Projects</a>
 			{#if live.list.length > 1}
 				<select
 					aria-label="Project"

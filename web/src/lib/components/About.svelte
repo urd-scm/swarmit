@@ -1,10 +1,15 @@
 <!-- A package in words: why it is where it is, the way it took, its plan and its history. -->
 <script lang="ts">
+	import { page } from '$app/state';
+	import { live } from '#lib/live.svelte.ts';
 	import type { Package, Process } from '#lib/types.ts';
 	import { when } from '#lib/words.ts';
 	import Trace from './Trace.svelte';
 
 	let { item, process }: { item: Package; process: Process } = $props();
+	const edit = $derived(
+		`/${encodeURIComponent(page.params['factory'] ?? '')}/package/${encodeURIComponent(item.id)}/edit`
+	);
 	const RESULTS = {
 		started: 'started',
 		passed: 'passed',
@@ -29,6 +34,9 @@
 	<ul class="paths">
 		{#each item.touches as path (path)}<li>{path}</li>{/each}
 	</ul>
+{/if}
+{#if live.work?.may_act && item.status !== 'done' && item.status !== 'running'}
+	<p class="edit"><a class="button" href={edit}>Change this package</a></p>
 {/if}
 {#if item.log.length > 0}
 	<h3>History</h3>
@@ -57,6 +65,9 @@
 	h3 {
 		margin: 1.5rem 0 0.35rem;
 		font-size: 1rem;
+	}
+	.edit {
+		margin-top: 1rem;
 	}
 	.body {
 		white-space: pre-wrap;

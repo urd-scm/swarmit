@@ -11,15 +11,17 @@ mod child;
 mod git;
 mod land;
 mod log;
+mod project;
 mod runner;
 mod runs;
 mod write;
 
 pub use git::FileChange;
 pub use land::{Landing, land};
+pub use project::{NewProject, init, start};
 pub use runner::{Act, Change, Quota, Runner, Standing};
 pub use runs::{Kind, Line, Run};
-pub use write::{Draft, create, signal};
+pub use write::{Draft, create, edit, signal};
 
 /// The exit code of a command that could not do its work, for a reason trying again would not
 /// change: `EX_TEMPFAIL`. A person is asked, instead of an agent being sent back.

@@ -1,17 +1,15 @@
 //! The `swarmit` command.
 
 use clap::{Parser, Subcommand};
-use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::net::{Ipv4Addr, SocketAddr};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::sync::Arc;
 use std::{fs, io};
-use swarmit_core::templates::TEMPLATES;
 use swarmit_core::{Factory, Severity};
-use swarmit_runner::{ASK, Draft, Landing, Runner};
-use swarmit_server::Work;
-use tokio::sync::broadcast;
+use swarmit_runner::{ASK, Draft, Landing};
+use swarmit_server::Projects;
 
 /// A software factory whose processes each project defines.
 #[derive(Parser)]
@@ -52,10 +50,9 @@ enum Command {
         #[arg(long)]
         json: bool,
     },
-    /// Do the work of factories, and steer it from the browser.
+    /// Manage projects from the browser, and do their work.
     Work {
-        /// The projects' folders.
-        #[arg(default_value = ".")]
+        /// The projects' folders. With none: this one, and those that were open.
         folders: Vec<PathBuf>,
         /// The port of this machine to serve on.
         #[arg(long, default_value_t = 4600)]
@@ -124,12 +121,12 @@ fn main() -> ExitCode {
             folder,
             json,
         } => explain(&package, &folder, json),
-        Command::Map { folders, port } => serve(folders, port, None),
+        Command::Map { folders, port } => serve(&folders, port, None),
         Command::Work {
             folders,
             port,
             start,
-        } => serve(folders, port, Some(start)),
+        } => serve(&folders, port, Some(start)),
         Command::New {
             title,
             plan,
@@ -164,34 +161,8 @@ fn main() -> ExitCode {
 type Answer = Result<ExitCode, String>;
 
 fn init(name: &str, folder: &Path) -> Answer {
-    let template = TEMPLATES.iter().find(|t| t.name == name).ok_or_else(|| {
-        TEMPLATES.iter().fold(
-            format!("no template is named \"{name}\". There are:"),
-            |mut text, t| {
-                let _ = write!(text, "\n  {:<10}{}", t.name, t.about);
-                text
-            },
-        )
-    })?;
-    // Look at every file before writing one: a project is never left half made.
-    if let Some((path, _)) = template
-        .files
-        .iter()
-        .find(|(path, _)| folder.join(path).exists())
-    {
-        return Err(format!(
-            "{} already exists; nothing was written",
-            folder.join(path).display()
-        ));
-    }
-    for (path, text) in template.files {
-        let path = folder.join(path);
-        let write = || -> io::Result<()> {
-            fs::create_dir_all(path.parent().unwrap_or(folder))?;
-            fs::write(&path, text)
-        };
-        write().map_err(|e| format!("can't write {}: {e}", path.display()))?;
-        println!("wrote {}", path.display());
+    for path in swarmit_runner::init(folder, name, |text| Ok(text.to_owned()))? {
+        println!("wrote {}", folder.join(path).display());
     }
     println!("\nNext: put your own commands in factory.toml, then run `swarmit work`.");
     Ok(ExitCode::SUCCESS)
@@ -306,14 +277,9 @@ fn land(check: Option<&str>) -> Answer {
     })
 }
 
-/// Serves factories, and with `work` does their work too, at once if it says so.
-fn serve(folders: Vec<PathBuf>, port: u16, work: Option<bool>) -> Answer {
-    if let Some(folder) = folders.iter().find(|f| !f.join("factory.toml").is_file()) {
-        return Err(format!(
-            "{} has no factory.toml; `swarmit init` writes one",
-            folder.display()
-        ));
-    }
+/// Serves projects, and with `work` lets a person manage them and does their work, at once
+/// if it says so.
+fn serve(folders: &[PathBuf], port: u16, work: Option<bool>) -> Answer {
     let runtime = tokio::runtime::Runtime::new().map_err(|e| e.to_string())?;
     runtime.block_on(async {
         let address = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
@@ -321,45 +287,57 @@ fn serve(folders: Vec<PathBuf>, port: u16, work: Option<bool>) -> Answer {
             .await
             .map_err(|e| format!("can't listen on port {port}: {e}; choose another with --port"))?;
         let port = listener.local_addr().map_err(|e| e.to_string())?.port();
-        let factories = swarmit_server::name_folders(folders);
-        let (changes, _) = broadcast::channel(64);
-
-        let mut runners = BTreeMap::new();
-        let mut key = String::new();
-        if work.is_some() {
-            key = new_key().map_err(|e| format!("can't make a key: {e}"))?;
-            for served in &factories {
-                let (changes, id) = (changes.clone(), served.id.clone());
-                let told = Box::new(move || {
-                    // Nobody listening is no failure.
-                    let _ = changes.send(id.clone());
-                });
-                let runner = Runner::open(&served.folder, told)?;
-                runner.set_working(work == Some(true));
-                runners.insert(served.id.clone(), runner);
-            }
+        let projects = if work.is_some() {
+            let key = new_key().map_err(|e| format!("can't make a key: {e}"))?;
             println!("Open http://localhost:{port}/key/{key}");
             println!("The key in this address lets you act. Keep it to yourself.");
+            Projects::new(key, memory())
         } else {
             println!("The map is at http://localhost:{port}");
+            Projects::new(String::new(), None)
+        };
+        let projects = Arc::new(projects);
+        // Named folders must open. One that was open before may be gone, or busy elsewhere.
+        if work.is_some() && folders.is_empty() {
+            let here = PathBuf::from(".");
+            let here = here.join("factory.toml").is_file().then_some(here);
+            for folder in here.into_iter().chain(projects.remembered()) {
+                if let Err(e) = projects.open(&folder) {
+                    eprintln!("swarmit: not opened: {e}");
+                }
+            }
+        } else {
+            for folder in folders {
+                projects.open(folder)?;
+            }
+        }
+        if work == Some(true) {
+            projects.work();
         }
 
-        let closing: Vec<_> = runners.values().cloned().collect();
-        let served = swarmit_server::serve(listener, factories, Work { runners, key }, changes);
+        let served = swarmit_server::serve(listener, projects.clone());
         tokio::select! {
             end = served => end.map_err(|e| e.to_string())?,
             () = asked_to_end() => {}
         }
-        if !closing.is_empty() {
+        if work.is_some() {
             println!("Ending what runs. A step that can't be undone is let finish.");
-            let close = move || closing.iter().for_each(|runner| runner.close());
-            tokio::task::spawn_blocking(close)
+            tokio::task::spawn_blocking(move || projects.end())
                 .await
                 .map_err(|e| e.to_string())?;
         }
         Ok::<_, String>(())
     })?;
     Ok(ExitCode::SUCCESS)
+}
+
+/// The file that remembers which projects are open.
+fn memory() -> Option<PathBuf> {
+    let own = std::env::var_os("XDG_STATE_HOME").filter(|p| !p.is_empty());
+    let state = own.map(PathBuf::from).or_else(|| {
+        std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".local/state"))
+    })?;
+    Some(state.join("swarmit/projects"))
 }
 
 async fn asked_to_end() {

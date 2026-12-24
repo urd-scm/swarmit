@@ -8,7 +8,7 @@ use std::process::Command;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use swarmit_core::{Factory, Outcome, Package, Status};
-use swarmit_runner::{Act, Draft, Landing, Runner, create, land, signal};
+use swarmit_runner::{Act, Draft, Landing, Runner, create, edit, land, signal};
 use tempfile::TempDir;
 
 /// The agent is a script of the test: it finds in its task which step it does.
@@ -381,12 +381,10 @@ fn a_person_can_stop_and_pause() {
     assert_eq!(get(&dir, "one").status, Status::Paused);
     runner.act("one", Act::Resume).unwrap();
     assert_eq!(get(&dir, "one").status, Status::Stuck);
-    assert!(
-        runner
-            .act("two", Act::Resume)
-            .unwrap_err()
-            .contains("its own file")
-    );
+    // Paused by its own file, which then loses that line.
+    runner.act("two", Act::Resume).unwrap();
+    assert_ne!(get(&dir, "two").status, Status::Paused);
+    assert!(runner.act("two", Act::Resume).is_err());
 }
 
 #[test]
@@ -603,4 +601,57 @@ fn plans_can_be_kept_apart_from_the_code() {
     assert!(matches!(landed, Landing::Landed(_)));
     assert!(code.path().join("made.txt").exists());
     assert_eq!(git(code.path(), &["status", "--short"]), "");
+}
+
+#[test]
+fn a_person_changes_a_plan_and_the_rest_of_its_file_stays() {
+    let head = "paused = \"think first\" # why\nneeds = []\ntouches = [\"a/**\"] # mine";
+    let dir = project(BASE, GOOD, &[("one", head), ("two", "")]);
+    let path = dir.path().join("packages/one.md");
+    let was = || {
+        let p = get(&dir, "one");
+        Draft {
+            title: p.title,
+            body: p.body,
+            needs: p.needs,
+            touches: p.touches,
+            process: None,
+        }
+    };
+    let now = Draft {
+        title: "A \"new\" name".into(),
+        body: "Another plan.\n+++\nstill the plan".into(),
+        needs: vec!["two".into()],
+        ..was()
+    };
+    edit(dir.path(), "one", &was(), &now).unwrap();
+    let file = fs::read_to_string(&path).unwrap();
+    assert!(file.contains("touches = [\"a/**\"] # mine"), "{file}");
+    let one = get(&dir, "one");
+    assert_eq!(
+        (one.title.as_str(), one.body.trim()),
+        (now.title.as_str(), now.body.as_str())
+    );
+    assert_eq!(one.needs, ["two"]);
+
+    let seen = Draft {
+        title: "Old".into(),
+        ..was()
+    };
+    assert!(
+        edit(dir.path(), "one", &seen, &now).is_err(),
+        "it changed since"
+    );
+    let itself = Draft {
+        needs: vec!["one".into()],
+        ..was()
+    };
+    assert!(edit(dir.path(), "one", &was(), &itself).is_err());
+    assert_eq!(fs::read_to_string(&path).unwrap(), file);
+
+    let runner = Runner::open(dir.path(), Box::new(|| {})).unwrap();
+    assert_eq!(get(&dir, "one").status, Status::Paused);
+    runner.act("one", Act::Resume).unwrap();
+    assert_eq!(get(&dir, "one").status, Status::Blocked);
+    assert_eq!(get(&dir, "one").body.trim(), now.body);
 }

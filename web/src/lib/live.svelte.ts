@@ -1,10 +1,4 @@
-import type { Act, Factory, Work } from './types';
-
-export interface Listed {
-	id: string;
-	name: string;
-	about: string;
-}
+import type { Act, Factory, Listed, Work } from './types';
 
 export interface Failure {
 	error: string;
@@ -13,13 +7,24 @@ export interface Failure {
 export const failed = (answer: unknown): answer is Failure =>
 	typeof answer === 'object' && answer !== null && 'error' in answer;
 
-async function ask<T>(path: string, init?: RequestInit): Promise<T | Failure> {
+export async function ask<T>(path: string, init?: RequestInit): Promise<T | Failure> {
 	return (await (await fetch(path, init)).json()) as T | Failure;
+}
+
+/** Asks the server to do something. */
+export function post<T = null>(path: string, body: object): Promise<T | Failure> {
+	return ask<T>(path, {
+		method: 'POST',
+		headers: { 'content-type': 'application/json' },
+		body: JSON.stringify(body)
+	}).catch(() => ({ error: 'swarmit is not answering' }));
 }
 
 /** The factory on screen, kept level with its files, now or at a past moment. */
 export class Live {
-	list = $state<Listed[]>([]);
+	list = $state.raw<Listed[]>([]);
+	/** Whether the list has come once. */
+	listed = $state(false);
 	factory = $state.raw<Factory | null>(null);
 	error = $state<string | null>(null);
 	/** The work under way, or null when swarmit only shows. */
@@ -58,11 +63,7 @@ export class Live {
 
 	/** Does something, and shows what came of it. */
 	async send<T = null>(what: string, body: object): Promise<T | Failure> {
-		const answer = await ask<T>(`${this.#path}/${what}`, {
-			method: 'POST',
-			headers: { 'content-type': 'application/json' },
-			body: JSON.stringify(body)
-		}).catch(() => ({ error: 'swarmit is not answering' }));
+		const answer = await post<T>(`${this.#path}/${what}`, body);
 		await this.read();
 		return answer;
 	}
@@ -99,6 +100,8 @@ export class Live {
 		const list = async () => {
 			try {
 				this.list = (await (await fetch('/api/factories')).json()) as Listed[];
+				this.listed = true;
+				this.lost = false;
 			} catch {
 				this.lost = true;
 			}

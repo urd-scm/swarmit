@@ -25,7 +25,18 @@ export default defineConfig({
 		},
 		{
 			command:
-				'sh e2e/project.sh test-results/work && ../target/debug/swarmit work --port 4698 test-results/work',
+				'rm -rf test-results/made test-results/state && sh e2e/project.sh test-results/work && ../target/debug/swarmit work --port 4698 test-results/work',
+			// Its own memory of what is open, and a name for the commits it makes.
+			env: {
+				XDG_STATE_HOME: 'test-results/state',
+				GIT_AUTHOR_NAME: 'Ada',
+				GIT_AUTHOR_EMAIL: 'ada@example.com',
+				GIT_COMMITTER_NAME: 'Ada',
+				GIT_COMMITTER_EMAIL: 'ada@example.com',
+				GIT_CONFIG_COUNT: '1',
+				GIT_CONFIG_KEY_0: 'commit.gpgsign',
+				GIT_CONFIG_VALUE_0: 'false'
+			},
 			url: 'http://localhost:4698',
 			stdout: 'pipe',
 			wait: { stdout: /key\/(?<SWARMIT_KEY>\w+)/ },

@@ -1,5 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import { resolve } from 'node:path';
 
 const SITE = 'http://localhost:4698';
 const git = (...words: string[]) =>
@@ -7,10 +9,11 @@ const git = (...words: string[]) =>
 
 test('a package goes from words to the base branch', { tag: '@writes' }, async ({ page }) => {
 	// Without the key one can look, and nothing more.
-	await page.goto(SITE);
+	await page.goto(`${SITE}/work`);
 	await expect(page.getByText('Not working')).toBeVisible();
 	await expect(page.getByRole('button', { name: 'Start work' })).toHaveCount(0);
 	await page.goto(`${SITE}/key/${process.env['SWARMIT_KEY'] ?? ''}`);
+	await page.getByRole('link', { name: /Greeter/ }).click();
 	await expect(page).toHaveURL(`${SITE}/work`);
 
 	await page.getByRole('link', { name: 'Write the first one.' }).click();
@@ -44,3 +47,43 @@ test('a package goes from words to the base branch', { tag: '@writes' }, async (
 	// What landed can still be read.
 	await expect(page.locator('tr.added')).toHaveText(/goodbye/);
 });
+
+test(
+	'a project is started, planned and closed from the page',
+	{ tag: '@writes' },
+	async ({ page }) => {
+		await page.goto(`${SITE}/key/${process.env['SWARMIT_KEY'] ?? ''}`);
+		await page.getByRole('link', { name: 'Start a project' }).click();
+		const folder = resolve('test-results/made/shop');
+		await page.getByLabel('Name', { exact: true }).fill('My shop');
+		await page.getByRole('combobox', { name: /^Folder/ }).fill(resolve('test-results/wo'));
+		await expect(page.locator('datalist option')).toHaveCount(1);
+		await page.getByRole('combobox', { name: /^Folder/ }).fill(folder);
+		await page.getByRole('radio', { name: /product/ }).check();
+		await page.getByRole('button', { name: 'Start it' }).click();
+		await expect(page).toHaveURL(`${SITE}/shop`);
+
+		// Its first package is paused until someone writes a plan.
+		await page.goto(`${SITE}/shop/package/first-change`);
+		await page.getByRole('link', { name: 'Change this package' }).click();
+		await page.getByLabel('Title').fill('Sell a cup');
+		await page.getByLabel('Plan').fill('One page with one cup and its price.');
+		await page.getByLabel('Paths it may change').fill('site/**');
+		await page.getByRole('button', { name: 'Save the package' }).click();
+		await expect(page.getByRole('heading', { name: 'Sell a cup' })).toBeVisible();
+		await expect(page.getByText('site/**')).toBeVisible();
+		await page.getByRole('button', { name: 'Go on' }).click();
+		await expect(page.getByText('Nothing keeps it from starting')).toBeVisible();
+
+		await page.getByRole('link', { name: 'Projects' }).click();
+		const shop = page.getByRole('link', { name: /My shop.*1 ready/ });
+		await expect(shop).toBeVisible();
+		await page.getByRole('button', { name: 'Close My shop' }).click();
+		await expect(shop).toHaveCount(0);
+		expect(existsSync(`${folder}/factory.toml`)).toBe(true);
+		await page.getByRole('link', { name: 'Open a folder' }).click();
+		await page.getByRole('combobox', { name: /^Folder/ }).fill(folder);
+		await page.getByRole('button', { name: 'Open it' }).click();
+		await expect(page.getByLabel('Project')).toHaveValue('shop');
+	}
+);
