@@ -323,8 +323,14 @@ fn longest(processes: &[Process], packages: &mut [Package], order: &[usize]) {
 }
 
 fn reason<'a>(reasons: &'a BTreeMap<String, String>, package: &Package) -> &'a str {
-    let first = reasons.get(&package.id).and_then(|r| r.lines().next());
-    first.map_or("", |r| r.trim_end_matches('.'))
+    reasons.get(&package.id).map_or("", |r| gist(r))
+}
+
+/// The first sentence of a note, without its full stop. The whole is in the history.
+fn gist(note: &str) -> &str {
+    let line = note.lines().next().unwrap_or_default();
+    let sentence = line.split(". ").next().unwrap_or_default();
+    sentence.trim_end_matches(['.', ':'])
 }
 
 fn explain(
@@ -361,13 +367,14 @@ fn explain(
         let note = failed
             .note
             .as_ref()
-            .and_then(|note| note.lines().next())
-            .map_or_else(String::new, |note| {
-                format!(": {}", note.trim_end_matches('.'))
-            });
+            .map_or_else(String::new, |note| format!(": {}", gist(note)));
         lines.push(format!(
             "It came back there because \"{}\" failed{note}.",
-            failed.step
+            process
+                .steps
+                .iter()
+                .find(|s| s.id == failed.step)
+                .map_or(&failed.step, |s| &s.title)
         ));
     }
     let blockers = package.blockers.join(", ");

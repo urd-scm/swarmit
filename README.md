@@ -3,17 +3,36 @@
 A software factory: it takes a project from an idea to a running product, by putting agents,
 commands and people on the steps of processes that each project defines.
 
-This first version reads, checks, explains and draws. It starts no agent and changes nothing.
+You say what you want. An agent cuts it into packages, you approve them, and agents make
+them side by side, each in its own copy of the repository. Every step ends on evidence, and
+nothing that can't be undone happens without you.
 
 ## Try it
 
-You need Rust 1.99 and Node 22.
+You need Rust 1.99, Node 22 or later, git, and [Claude Code](https://claude.com/claude-code)
+signed in as you.
 
 ```console
 $ (cd web && npm ci && npm run build)      # the interface, which the binary then carries
-$ cargo run -- map examples/tidelog examples/urd examples/forge
+$ cargo install --path crates/swarmit-cli
+$ swarmit map examples/tidelog examples/urd examples/forge
 The map is at http://localhost:4600
 ```
+
+`map` only shows. To work, go to a project of yours, in git:
+
+```console
+$ swarmit init software        # or quick, or product
+$ $EDITOR factory.toml         # put your own commands in the place of `make test`
+$ git add -A && git commit -m "Add a factory"
+$ swarmit new "What you want" --process idea --plan "In a few sentences."
+$ swarmit work
+Open http://localhost:4600/key/…
+```
+
+Open that address and choose **Start work**. The page shows each step as it runs, and turns
+orange where it waits for you: read the change, then approve it or send it back with a
+reason. `Ctrl-C` ends the agents, and the next `swarmit work` goes on from there.
 
 - **Map**: each package is a thread through its steps, joined to what it needs. The heavier
   shade marks the longest chain of work left.
@@ -26,38 +45,61 @@ Edit a file of an example while it is open: the page follows.
 `tidelog` is an invented product with stores, payments and marketing. `urd` shows real work
 and its real times. In `forge`, what follows the first two packages is a proposal.
 
-## Your own project
+## Commands
 
-```console
-$ swarmit init software        # or quick, or product
-$ swarmit check                # what is wrong with the files
-$ swarmit explain first-change # where a package is, why, and what it waits for
-$ swarmit map
-```
+| | |
+|---|---|
+| `init` | write a factory to start from |
+| `check` | what is wrong with its files; ends with 0, 3 when a rule refuses them, 1 when they can't be read |
+| `explain <package>` | where a package is, why, and what it waits for |
+| `new <title>` | write a package |
+| `signal <name> <title>` | something happened in the world: proposes the package it opens, for you to accept |
+| `work` | do the work, and steer it from the browser |
+| `map` | only show |
+| `land` | in a process: put the change on the base branch, as one commit |
 
-`check` ends with 0 when all is well, 3 when a rule refuses the files and 1 when they can't be
-read. `check` and `explain` take `--json`.
+`check` and `explain` take `--json`.
 
 ### `factory.toml`
 
 ```toml
 [project]
 name = "My project"
+base = "main"                  # where work starts and lands; the branch checked out, if not said
+setup = "npm ci"               # prepares each fresh copy of the repository
 
 [limits]
 waiting = 3                    # start nothing new while this many packages wait for a person
+workers = 2                    # steps that may run at once
+attempts = 3                   # failures in a row before a person is asked
+
+[agent.claude]
+cli = "claude"                 # Claude Code; `model` and `effort` are optional
+allow = ["Bash(npm test)"]     # what it may run: nobody is there to answer a prompt
+
+[agent.other]
+run = "my-agent --stdin"       # any program that reads its task and prints its answer
 
 [default]                      # which process a package follows, by the paths it touches;
 "*" = "feature"                # the most precise pattern wins
 "billing/**" = "careful"
 
 [process.feature]
-steps = ["build", "check", "approve"]
+steps = ["build", "check", "review", "approve", "land"]
 
 [step.build]
 does = "agent"                 # agent, command or human
 role = "roles/build.md"        # an agent's instructions
+agent = "claude"               # needed when there are several and none is named "default"
+minutes = 60
 gives = "change:written"       # the evidence that ends the step: always needed
+
+[step.review]
+does = "agent"
+role = "roles/review.md"
+changes = false                # it reads; anything it changes is thrown away
+gives = "review:passed"
+back = "build"
 
 [step.check]
 does = "command"
@@ -76,6 +118,7 @@ rollback = "make rollback"
 
 [target.site]
 about = "The site people use."
+secrets = ["DEPLOY_KEY"]       # variables only the commands on this target are given
 
 [signal.alert]                 # what comes back from the world, and the process it opens
 from = "site"
@@ -103,15 +146,34 @@ log = [
 The plan.
 ```
 
-`result` is `started`, `passed` or `failed`. Where the package stands is computed from this
-log and stored nowhere. `process` names a process, `paused` gives a reason to stop, and `done`
-gives the time of work finished before anything kept a log.
+swarmit never edits this file. It adds what happens to `packages/<name>.jsonl` beside it, one
+line at a time, and where the package stands is computed from that log and stored nowhere.
+Commit both: they are the project's memory. `process` names a process, `paused` gives a reason
+to stop, and `done` gives the time of work finished before anything kept a log.
+
+A command gets `SWARMIT_PACKAGE`, `SWARMIT_TITLE`, `SWARMIT_BASE` and `SWARMIT_ROOT`, the
+project's own folder. One that ends with code 75 asks for a person instead of failing.
+
+## What it guarantees, and what it does not
+
+- A step that is `permanent` or spends `money` is started once. If it fails, or swarmit ends
+  during it, a person says whether it happened.
+- A `reversible` step that fails is undone with its `rollback`.
+- What an agent changes outside its package's `touches` is thrown away.
+- When the base moved, `land --check` tests the two together before anything lands.
+- Agents run without your own connectors and permissions, and never get a target's secrets.
+- Only a browser that opened the address with the key can act.
+
+It is **not a sandbox**. Agents and commands run as you, on your machine, so a hostile one
+could read your files. `budget` is shown to you and passed to nobody: the command itself must
+respect it.
 
 ## Layout
 
 | | |
 |---|---|
 | `crates/swarmit-core` | the format, its checks, and where each package stands |
+| `crates/swarmit-runner` | what does the work: copies, agents, commands, landing |
 | `crates/swarmit-server` | factories as JSON, a stream of changes, and the interface |
 | `crates/swarmit-cli` | the `swarmit` command |
 | `web` | the interface, in Svelte and TypeScript |
