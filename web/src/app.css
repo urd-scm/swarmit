@@ -1,0 +1,94 @@
+/*
+ * A package is a thread, and its steps are the beads on it. The three colours of Urd's braid
+ * say where the thread is: teal has been woven, amber is in someone's hands, orange waits for
+ * you. Violet is the world outside the repository. Nothing else is coloured.
+ */
+@import '@fontsource-variable/atkinson-hyperlegible-next';
+
+:root {
+	--ground: #e6ecee;
+	--surface: #f8fafa;
+	--rule: #c5d0d4;
+	--slack: #9fb0b7;
+	--text: #14232b;
+	--muted: #4c616b;
+	--done: #1d9a83;
+	--done-text: #0b6353;
+	--busy: #dc9a16;
+	--busy-text: #7a5200;
+	--you: #dd4f1b;
+	--you-text: #a83507;
+	--world: #7b4fbf;
+	--world-text: #6237a5;
+	--focus: #14232b;
+
+	color-scheme: light;
+	font-family: 'Atkinson Hyperlegible Next Variable', system-ui, sans-serif;
+	font-size: 16px;
+	line-height: 1.45;
+	color: var(--text);
+	background: var(--ground);
+}
+
+@media (prefers-color-scheme: dark) {
+	:root {
+		--ground: #10222b;
+		--surface: #19303b;
+		--rule: #2f4a57;
+		--slack: #58757f;
+		--text: #e8eff0;
+		--muted: #a3b8bf;
+		--done: #3fb8a0;
+		--done-text: #6fd6c0;
+		--busy: #f2b544;
+		--busy-text: #f2b544;
+		--you: #f5703a;
+		--you-text: #ff9a6e;
+		--world: #a982ea;
+		--world-text: #c5a9f5;
+		--focus: #e8eff0;
+		color-scheme: dark;
+	}
+}
+
+*,
+*::before,
+*::after {
+	box-sizing: border-box;
+}
+body {
+	margin: 0;
+}
+h1,
+h2,
+h3,
+p,
+ul,
+ol,
+dl,
+dd {
+	margin: 0;
+	padding: 0;
+}
+button,
+select,
+input {
+	font: inherit;
+	color: inherit;
+}
+a {
+	color: inherit;
+}
+:focus-visible {
+	outline: 3px solid var(--focus);
+	outline-offset: 3px;
+	border-radius: 4px;
+}
+@media (prefers-reduced-motion: reduce) {
+	*,
+	*::before,
+	*::after {
+		animation: none !important;
+		transition: none !important;
+	}
+}

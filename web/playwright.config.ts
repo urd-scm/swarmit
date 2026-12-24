@@ -1,0 +1,21 @@
+import { defineConfig, devices } from '@playwright/test';
+
+// The tests use the real binary, with the interface it carries, on a copy of the examples:
+// `npm run build`, then `cargo build`, then `npm run test:e2e`.
+const PORT = 4699;
+const CI = Boolean(process.env.CI);
+
+export default defineConfig({
+	testDir: 'e2e',
+	fullyParallel: true,
+	forbidOnly: CI,
+	workers: CI ? 2 : 4,
+	reporter: 'list',
+	use: { baseURL: `http://localhost:${PORT}`, trace: 'retain-on-failure' },
+	projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
+	webServer: {
+		command: `rm -rf test-results/factories && mkdir -p test-results/factories && cp -r ../examples/* test-results/factories && cp -r ../examples/forge test-results/factories/live && cp -r ../examples/forge test-results/factories/broken && ../target/debug/swarmit map --port ${PORT} test-results/factories/tidelog test-results/factories/urd test-results/factories/live test-results/factories/broken`,
+		url: `http://localhost:${PORT}`,
+		reuseExistingServer: false
+	}
+});

@@ -1,0 +1,8 @@
+# Miscellaneous
+package-lock.json
+
+# Generated
+/src/lib/gen/
+/build/
+/test-results/
+/playwright-report/
