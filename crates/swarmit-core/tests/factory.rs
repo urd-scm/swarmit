@@ -185,6 +185,14 @@ fn what_keeps_a_package_from_starting() {
         ("same-files", "touches = [\"src/main.rs\"]"),
         ("apart", "touches = [\"docs/**\"]"),
         ("stopped", "paused = \"too early\""),
+        (
+            "ahead",
+            &format!(
+                "needs = [\"running\"]\ntouches = [\"lib/**\"]\n{}",
+                log(&[("build", "passed")])
+            ),
+        ),
+        ("beside-ahead", "touches = [\"lib/**\"]"),
     ]);
     let status = |id| {
         (
@@ -195,6 +203,16 @@ fn what_keeps_a_package_from_starting() {
     assert_eq!(status("needs-it"), (Status::Blocked, "running".into()));
     assert_eq!(status("same-files"), (Status::Held, "running".into()));
     assert_eq!(status("apart"), (Status::Ready, String::new()));
+    assert_eq!(
+        status("ahead"),
+        (Status::Blocked, "running".into()),
+        "begun, and still waits"
+    );
+    assert_eq!(
+        status("beside-ahead"),
+        (Status::Ready, String::new()),
+        "it keeps no path"
+    );
     assert_eq!(status("stopped"), (Status::Paused, String::new()));
     let words = get(&factory, "same-files").explain.join(" ");
     assert!(words.contains("same files as running"), "{words}");
@@ -360,6 +378,37 @@ fn nothing_acts_on_the_world_without_a_word() {
     assert!(
         refused("run = \"true\"", "run = \"true\"\neffect = \"permanent\"").contains("say where")
     );
+}
+
+#[test]
+fn a_failure_never_repeats_what_cannot_be_undone() {
+    let with = |steps: &str, back: &str| {
+        let toml = format!(
+            "{BASE}\n[target.shop]\n[process.sell]\nsteps = [{steps}]\n\
+             [step.pay]\ndoes = \"command\"\nrun = \"true\"\ngives = \"paid\"\n\
+             effect = \"money\"\nbudget = \"5 EUR\"\ntarget = \"shop\"\n\
+             [step.tell]\ndoes = \"command\"\nrun = \"true\"\ngives = \"told\"\n{back}"
+        );
+        let (_dir, factory) = load(&toml, &[]);
+        factory
+            .problems
+            .iter()
+            .map(|p| p.message.clone())
+            .collect::<Vec<_>>()
+            .join("\n")
+    };
+    let steps = "\"build\", \"approve\", \"pay\", \"tell\"";
+    assert!(
+        with(steps, "").contains("\"pay\" a second time"),
+        "the step before, by default"
+    );
+    assert_eq!(with(steps, "back = \"tell\""), "", "it is only tried again");
+    assert_eq!(
+        with(steps, "back = \"approve\""),
+        "",
+        "a person is asked again"
+    );
+    assert_eq!(with(steps, "back = \"build\""), "", "and here too");
 }
 
 #[test]

@@ -137,6 +137,13 @@ fn one_process(process: &Process) -> Vec<String> {
                 step.id, step.back
             ));
         }
+        if let Some(repeated) = repeated(&process.steps[..index], &step.back) {
+            wrong.push(format!(
+                "sends a failed \"{}\" back to \"{}\", which would do \"{repeated}\" a second time \
+                 with nobody asked: return to a person's step before it, or to \"{}\" itself",
+                step.id, step.back, step.id
+            ));
+        }
         approved |= step.does == Does::Human;
         if matches!(step.effect, Effect::Permanent | Effect::Money)
             && !approved
@@ -151,4 +158,15 @@ fn one_process(process: &Process) -> Vec<String> {
         proven.extend(step.gives.iter().map(String::as_str));
     }
     wrong
+}
+
+/// The first step that can't be undone and that a return would do again with no person asked
+/// on the way.
+fn repeated<'a>(before: &'a [Step], back: &str) -> Option<&'a str> {
+    let from = before.iter().position(|s| s.id == back)?;
+    before[from..]
+        .iter()
+        .take_while(|s| s.does != Does::Human)
+        .find(|s| matches!(s.effect, Effect::Permanent | Effect::Money) && s.unattended.is_none())
+        .map(|s| s.id.as_str())
 }

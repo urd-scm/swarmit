@@ -73,6 +73,7 @@ back = "pack"
 [step.deploy]
 does = "command"
 run = "scripts/deploy site"
+back = "pack"
 needs = "release:approved"
 gives = "site:healthy"
 effect = "reversible"

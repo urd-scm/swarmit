@@ -155,40 +155,47 @@ fn needs(factory: &mut Factory, packages: &[Package]) -> Vec<usize> {
     order
 }
 
-/// Says which packages that have not begun can't: what they need isn't done, their paths
-/// meet those of one in progress, or too much waits for a person already.
+/// Says which packages can't go on. One whose needs aren't done waits for them, even if its
+/// first steps, such as a plan, were taken ahead. One that has not begun also waits when its
+/// paths meet those of one in progress, or when too much waits for a person already.
 fn hold(limit: Option<u32>, packages: &mut [Package]) {
-    let begun = |p: &Package| p.step > 0 || !p.log.is_empty();
     let done: BTreeSet<String> = packages
         .iter()
         .filter(|p| p.status == Status::Done)
         .map(|p| p.id.clone())
         .collect();
+    for package in packages.iter_mut() {
+        // What someone is on already, or waits for a person's answer, is not taken back.
+        let free = package.status == Status::Ready
+            || package.status == Status::Waiting && package.log.is_empty();
+        if free {
+            package.blockers = package
+                .needs
+                .iter()
+                .filter(|n| !done.contains(*n))
+                .cloned()
+                .collect();
+            if !package.blockers.is_empty() {
+                package.status = Status::Blocked;
+            }
+        }
+    }
+
+    let going =
+        |p: &&Package| !p.log.is_empty() && !matches!(p.status, Status::Done | Status::Blocked);
     let in_progress: Vec<(String, Vec<String>)> = packages
         .iter()
-        .filter(|p| begun(p) && p.status != Status::Done)
+        .filter(going)
         .map(|p| (p.id.clone(), p.touches.clone()))
         .collect();
     let waiting: Vec<String> = packages
         .iter()
-        .filter(|p| begun(p) && p.status == Status::Waiting)
+        .filter(going)
+        .filter(|p| p.status == Status::Waiting)
         .map(|p| p.id.clone())
         .collect();
     for package in packages {
-        if begun(package) || matches!(package.status, Status::Done | Status::Paused) {
-            continue;
-        }
-        package.blockers = package
-            .needs
-            .iter()
-            .filter(|n| !done.contains(*n))
-            .cloned()
-            .collect();
-        if !package.blockers.is_empty() {
-            package.status = Status::Blocked;
-            continue;
-        }
-        if package.status != Status::Ready {
+        if package.status != Status::Ready || !package.log.is_empty() {
             continue;
         }
         package.blockers = in_progress
@@ -298,7 +305,7 @@ fn explain(
             "It waits for a person, to give {}.",
             step.gives.join(" and ")
         ),
-        Status::Blocked => format!("It can't start before {blockers}."),
+        Status::Blocked => format!("It can't go on before {blockers}."),
         Status::Held => {
             let meets = packages
                 .iter()
