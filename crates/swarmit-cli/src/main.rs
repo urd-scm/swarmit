@@ -213,7 +213,7 @@ fn explain(id: &str, folder: &Path, json: bool) -> Answer {
     for line in &package.explain {
         println!("{line}");
     }
-    if let Some(process) = factory.processes.iter().find(|p| p.id == package.process) {
+    if let Some(process) = factory.process_of(package) {
         println!();
         for (index, step) in process.steps.iter().enumerate() {
             let mark = match index.cmp(&package.step) {

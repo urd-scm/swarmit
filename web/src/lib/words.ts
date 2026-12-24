@@ -1,4 +1,4 @@
-import type { BeadState, Factory, Package, Status, Step } from './types';
+import type { BeadState, Factory, Package, Process, Status, Step } from './types';
 
 /** The states, in the order a person cares about them. */
 export const STATES: { status: Status; label: string }[] = [
@@ -12,9 +12,13 @@ export const STATES: { status: Status; label: string }[] = [
 	{ status: 'done', label: 'done' }
 ];
 
-export function stepsOf(factory: Factory, item: Package): Step[] {
-	return factory.processes.find((p) => p.id === item.process)?.steps ?? [];
+/** The process a package follows: the one it began, or today's. */
+export function processOf(factory: Factory, item: Package): Process | undefined {
+	return item.began ?? factory.processes.find((p) => p.id === item.process);
 }
+
+export const stepsOf = (factory: Factory, item: Package): Step[] =>
+	processOf(factory, item)?.steps ?? [];
 
 /** How the step a package is at is drawn. What is stuck waits for you too. */
 export function beadOf(item: Package): BeadState {

@@ -45,10 +45,15 @@ impl Factory {
         self.problems.iter().any(|p| p.severity == Severity::Error)
     }
 
+    /// The process a package follows: the one it began, or today's.
+    pub fn process_of<'a>(&'a self, package: &'a Package) -> Option<&'a Process> {
+        let today = || self.processes.iter().find(|p| p.id == package.process);
+        package.began.as_ref().or_else(today)
+    }
+
     /// The step a package is at, unless it is done.
-    pub fn step_of(&self, package: &Package) -> Option<&Step> {
-        let process = self.processes.iter().find(|p| p.id == package.process)?;
-        process.steps.get(package.step)
+    pub fn step_of<'a>(&'a self, package: &'a Package) -> Option<&'a Step> {
+        self.process_of(package)?.steps.get(package.step)
     }
 
     /// The agent that does a step: the one it names, else "default", else the only one.
@@ -205,6 +210,29 @@ pub struct Signal {
     pub opens: String,
 }
 
+/// The process a package began, as its log keeps it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Followed {
+    /// The process's name.
+    pub id: String,
+    /// The names of its steps, in order.
+    pub steps: Vec<String>,
+    /// Whether it changes the packages themselves rather than the code.
+    #[serde(default)]
+    pub plans: bool,
+}
+
+impl From<&Process> for Followed {
+    fn from(process: &Process) -> Self {
+        Self {
+            id: process.id.clone(),
+            steps: process.steps.iter().map(|s| s.id.clone()).collect(),
+            plans: process.plans,
+        }
+    }
+}
+
 /// A unit of work.
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]
 #[ts(export)]
@@ -223,6 +251,8 @@ pub struct Package {
     pub process: String,
     /// Why it follows that one.
     pub process_reason: String,
+    /// The process as it was when the package began, if the project's has changed since.
+    pub began: Option<Process>,
     /// What happened to it, oldest first.
     pub log: Vec<Entry>,
     /// Where it stands.

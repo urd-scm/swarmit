@@ -154,6 +154,22 @@ fn a_package_goes_from_its_plan_to_a_person() {
     );
     assert!(runner.lines("one", "../../../factory", 0).is_none());
 
+    // The process changes under it, and it goes on with the one it began.
+    let log = fs::read_to_string(dir.path().join("packages/one.jsonl")).unwrap();
+    assert_eq!(
+        log.matches("\"steps\":[\"build\",\"check\",\"approve\"]")
+            .count(),
+        1
+    );
+    let shorter = BASE.replace("\"build\", \"check\", ", "\"build\", ");
+    fs::write(dir.path().join("factory.toml"), shorter).unwrap();
+    assert!(!Factory::load(dir.path(), None).unwrap().is_broken());
+    assert_eq!(
+        Factory::load(dir.path(), None).unwrap().packages[0].status,
+        Status::Waiting
+    );
+    fs::write(dir.path().join("factory.toml"), BASE).unwrap();
+
     // Sent back, the agent is told why.
     assert!(runner.act("one", Act::Back { note: " ".into() }).is_err());
     runner

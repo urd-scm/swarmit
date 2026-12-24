@@ -9,7 +9,7 @@
 	import { family, place } from '#lib/graph.ts';
 	import { live } from '#lib/live.svelte.ts';
 	import type { Package, Status } from '#lib/types.ts';
-	import { STATES, standing, stepsOf } from '#lib/words.ts';
+	import { processOf, STATES, standing, stepsOf } from '#lib/words.ts';
 
 	const NODE = 216;
 	const TALL = 100;
@@ -26,7 +26,7 @@
 	);
 
 	const chosen = $derived(byId.get(page.url.searchParams.get('package') ?? ''));
-	const process = $derived(factory?.processes.find((p) => p.id === chosen?.process));
+	const process = $derived(factory && chosen ? processOf(factory, chosen) : undefined);
 	let only = $state<Status | null>(null);
 	const counts = $derived(
 		STATES.map((s) => ({ ...s, count: packages.filter((p) => p.status === s.status).length }))

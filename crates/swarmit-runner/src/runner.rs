@@ -470,11 +470,7 @@ impl Runner {
             .iter()
             .find(|p| p.id == id)
             .ok_or("the package is gone")?;
-        let process = factory
-            .processes
-            .iter()
-            .find(|p| p.id == package.process)
-            .ok_or("its process is gone")?;
+        let process = factory.process_of(package).ok_or("its process is gone")?;
         let recorder = Recorder::new(&self.folder, id, &step.id)
             .map_err(|e| format!("can't keep a record: {e}"))?;
         let copy = self.copy(factory, id)?;
@@ -899,10 +895,8 @@ impl Runner {
 /// Whether a package's process changes the packages themselves.
 fn plans(factory: &Factory, id: &str) -> bool {
     let package = factory.packages.iter().find(|p| p.id == id);
-    package.is_some_and(|package| {
-        let mut processes = factory.processes.iter();
-        processes.any(|p| p.id == package.process && p.plans)
-    })
+    let process = package.and_then(|package| factory.process_of(package));
+    process.is_some_and(|process| process.plans)
 }
 
 /// How a command ended, in words, with the last it printed.

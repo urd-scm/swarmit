@@ -25,7 +25,8 @@ pub(crate) fn settle(factory: &mut Factory, read: Vec<Read>, moment: Option<Time
         package
             .log
             .truncate(times.iter().filter(|at| past(at)).count());
-        if let Some(process) = factory.processes.iter().find(|p| p.id == package.process) {
+        let process = factory.process_of(&package).cloned();
+        if let Some(process) = &process {
             if let Some(reason) = replay(&mut package, process, factory.attempts, &mut problems) {
                 reasons.insert(package.id.clone(), reason);
             }
@@ -47,7 +48,7 @@ pub(crate) fn settle(factory: &mut Factory, read: Vec<Read>, moment: Option<Time
 
     let order = needs(factory, &packages);
     hold(factory.waiting_limit, &mut packages);
-    longest(&factory.processes, &mut packages, &order);
+    longest(factory, &mut packages, &order);
     for index in 0..packages.len() {
         packages[index].explain = explain(factory, &packages, index, &reasons);
     }
@@ -294,13 +295,8 @@ fn hold(limit: Option<u32>, packages: &mut [Package]) {
 }
 
 /// Marks the chain with the most steps left: a day lost on it is a day lost on the whole.
-fn longest(processes: &[Process], packages: &mut [Package], order: &[usize]) {
-    let steps = |p: &Package| {
-        processes
-            .iter()
-            .find(|x| x.id == p.process)
-            .map_or(0, |x| x.steps.len() - p.step)
-    };
+fn longest(factory: &Factory, packages: &mut [Package], order: &[usize]) {
+    let steps = |p: &Package| factory.process_of(p).map_or(0, |x| x.steps.len() - p.step);
     let mut chain: BTreeMap<usize, (usize, Option<usize>)> = BTreeMap::new();
     for &index in order.iter().rev() {
         let next = (0..packages.len())
@@ -340,7 +336,7 @@ fn explain(
     reasons: &BTreeMap<String, String>,
 ) -> Vec<String> {
     let package = &packages[index];
-    let Some(process) = factory.processes.iter().find(|p| p.id == package.process) else {
+    let Some(process) = factory.process_of(package) else {
         return Vec::new();
     };
     let mut lines = vec![format!(

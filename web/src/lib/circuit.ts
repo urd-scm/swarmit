@@ -3,6 +3,7 @@
  * Where a step acts on the world, a line leaves for its target at the right; what the world
  * sends back goes around, and enters at the left of the process it opens.
  */
+import { stepsOf } from './words';
 import type { Factory, Package, Process, Signal, Step, Target } from './types';
 
 export const SIZES = {
@@ -80,8 +81,11 @@ export function circuit(factory: Factory): Circuit {
 	const lanes: { row: Row; at: PlacedStep; laneY: number }[] = [];
 
 	for (const process of factory.processes) {
-		const at = process.steps.map((_, i) =>
-			factory.packages.filter((p) => p.process === process.id && p.step === i)
+		const at = process.steps.map((step) =>
+			// One that goes on with an older version of it is still at the step of that name.
+			factory.packages.filter(
+				(p) => p.process === process.id && stepsOf(factory, p)[p.step]?.id === step.id
+			)
 		);
 		const outward = process.steps.filter((s) => s.target !== null);
 		const flags = Math.max(0, ...at.map((packages) => packages.length)) * SIZES.token;

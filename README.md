@@ -152,7 +152,9 @@ The plan.
 
 swarmit never edits this file. It adds what happens to `packages/<name>.jsonl` beside it, one
 line at a time, and where the package stands is computed from that log and stored nowhere.
-Commit both: they are the project's memory. `process` names a process, `paused` gives a reason
+Commit both: they are the project's memory.
+The log also keeps the process the package began, so you can change a process at any time: what
+is in progress goes on with the old one, and new packages take the new one. `process` names a process, `paused` gives a reason
 to stop, and `done` gives the time of work finished before anything kept a log.
 
 A command gets `SWARMIT_PACKAGE`, `SWARMIT_TITLE`, `SWARMIT_BASE`, `SWARMIT_ROOT`, the

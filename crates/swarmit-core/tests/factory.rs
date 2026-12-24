@@ -456,3 +456,76 @@ fn every_example_is_a_factory_without_an_error() {
     }
     assert_eq!(seen, 3);
 }
+
+#[test]
+fn a_package_goes_on_with_the_process_it_began() {
+    let (dir, _) = load(BASE, &[("old", ""), ("ended", ""), ("new", "")]);
+    let kept = r#""process":{"id":"short","steps":["build","check","approve"]}"#;
+    let line = |step: &str, more: &str| {
+        format!(
+            "{{\"at\":\"2026-01-01T00:00:00Z\",\"step\":\"{step}\",\"result\":\"passed\"{more}}}\n"
+        )
+    };
+    let begun = line("build", &format!(",{kept}"));
+    let write = |name: &str, text: &str| fs::write(dir.path().join(name), text).unwrap();
+    write("packages/old.jsonl", &begun);
+    let ended = begun + &line("check", "") + &line("approve", "");
+    write("packages/ended.jsonl", &ended);
+    let read = |toml: &str| {
+        write("factory.toml", toml);
+        Factory::load(dir.path(), None).unwrap()
+    };
+    assert_eq!(get(&read(BASE), "old").began, None, "nothing changed yet");
+
+    // A step more, first and last.
+    let more = "[step.ship]\ndoes = \"human\"\ngives = \"shipped\"\n[step.plan]\ndoes = \"human\"\ngives = \"planned\"\n";
+    let longer = BASE.replace(
+        "[\"build\", \"check\", \"approve\"]",
+        "[\"plan\", \"build\", \"check\", \"approve\", \"ship\"]",
+    ) + more;
+    let factory = read(&longer);
+    assert_eq!(factory.problems, []);
+    let step = |id: &str| factory.step_of(get(&factory, id)).map(|s| s.id.clone());
+    assert_eq!(step("old").as_deref(), Some("check"));
+    assert_eq!(step("new").as_deref(), Some("plan"));
+    assert_eq!(get(&factory, "ended").status, Status::Done);
+
+    // The process is gone: who began it goes on, and who ended it stays done.
+    let renamed = BASE.replace("process.short", "process.other");
+    let factory = read(&renamed);
+    assert_eq!(factory.problems, []);
+    assert_eq!(get(&factory, "old").process, "short");
+
+    // A step it still needs is gone, but not for the one that is done.
+    let without = BASE
+        .replace("\"check\", ", "")
+        .split("[step.check]")
+        .map(|part| {
+            part.split_once("[step.approve]")
+                .map_or(part.into(), |(_, p)| format!("[step.approve]{p}"))
+        })
+        .collect::<String>();
+    let factory = read(&without);
+    let about: Vec<_> = factory.problems.iter().map(|p| p.about.as_str()).collect();
+    assert_eq!(about, ["package old"]);
+}
+
+#[test]
+fn an_older_process_still_asks_a_person_first() {
+    let sell = "[step.sell]\ndoes = \"command\"\nrun = \"true\"\ngives = \"sold\"\n[target.shop]\n";
+    let toml = BASE.replace(
+        "\"check\", \"approve\"]",
+        "\"check\", \"approve\", \"sell\"]",
+    ) + sell;
+    let toml = toml.replace(
+        "gives = \"sold\"",
+        "gives = \"sold\"\neffect = \"permanent\"\ntarget = \"shop\"",
+    );
+    let (dir, factory) = load(&toml, &[("old", "")]);
+    assert_eq!(factory.problems, []);
+    let line = "{\"at\":\"2026-01-01T00:00:00Z\",\"step\":\"build\",\"result\":\"passed\",\"process\":{\"id\":\"short\",\"steps\":[\"build\",\"sell\"]}}";
+    fs::write(dir.path().join("packages/old.jsonl"), line).unwrap();
+    let factory = Factory::load(dir.path(), None).unwrap();
+    assert!(factory.is_broken());
+    assert!(factory.problems[0].message.contains("no person before it"));
+}
