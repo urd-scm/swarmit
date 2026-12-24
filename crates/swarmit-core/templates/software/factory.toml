@@ -1,0 +1,61 @@
+[project]
+name = "My project"
+
+[limits]
+waiting = 3
+
+[default]
+"*" = "feature"
+
+[process.feature]
+about = "Most changes."
+steps = ["build", "check", "review", "approve"]
+
+[process.tests-first]
+about = "What must not break: the tests are written, and seen failing, before the code."
+steps = ["tests", "build", "check", "review", "approve"]
+
+[process.spike]
+about = "A question to answer. It ends in a decision, not in code."
+steps = ["research", "decide"]
+
+[step.research]
+about = "Looks for the answer and writes a report."
+does = "agent"
+role = "roles/research.md"
+gives = "report:written"
+
+[step.decide]
+does = "human"
+gives = "decision:taken"
+back = "research"
+
+[step.tests]
+title = "Write tests"
+about = "Writes the tests the change must pass, and shows them failing."
+does = "agent"
+role = "roles/tests.md"
+gives = "tests:fail-first"
+
+[step.build]
+does = "agent"
+role = "roles/build.md"
+gives = "change:written"
+
+[step.check]
+does = "command"
+run = "make test"
+gives = "tests:pass"
+back = "build"
+
+[step.review]
+about = "Read by an agent that did not write it."
+does = "agent"
+role = "roles/review.md"
+gives = "review:passed"
+back = "build"
+
+[step.approve]
+does = "human"
+gives = "change:approved"
+back = "build"

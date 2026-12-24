@@ -1,0 +1,112 @@
+# Urd's way of working, as its planning notes describe it.
+[project]
+name = "Urd"
+about = "Version control built for AI agents"
+
+[limits]
+waiting = 3
+
+[default]
+"*" = "fast"
+"crates/urd-types/**" = "full"
+"crates/urd-segstore/**" = "full"
+"crates/urd-meta/**" = "full"
+
+[process.fast]
+about = "Every package: a short plan, tests first, normal tests, one read of the change."
+steps = ["plan", "build", "check", "review"]
+
+[process.full]
+about = "Bytes and durability: what a mistake would lose for good."
+steps = ["plan", "build", "check", "plant-bugs", "three-systems", "review"]
+
+[process.spike]
+about = "A question to measure. It ends in the owner's decision."
+steps = ["measure", "decide"]
+
+[process.gate]
+about = "The long checks, at each big step, on GitHub and never on a laptop."
+steps = ["mutants", "fuzz", "trials", "read-findings"]
+
+[signal.five-merged]
+about = "About five packages merged since the last gate."
+opens = "gate"
+
+[signal.finding]
+about = "A gate found a missing test or a bug."
+opens = "fast"
+
+[step.plan]
+about = "Makes the design calls the package needs, and lists what stays open."
+does = "agent"
+role = "roles/plan.md"
+gives = "plan:written"
+
+[step.build]
+about = "Writes the tests, then the code, in a worktree of its own."
+does = "agent"
+role = "roles/build.md"
+gives = "change:written"
+
+[step.check]
+about = "Formatting, lints and tests, by CI on Linux."
+does = "command"
+run = "gh pr checks --watch"
+gives = "tests:pass"
+back = "build"
+
+[step.review]
+about = "The planner reads the whole change."
+does = "agent"
+role = "roles/review.md"
+gives = "review:passed"
+back = "build"
+
+[step.plant-bugs]
+about = "Breaks each rule on purpose, to see a test notice."
+does = "agent"
+role = "roles/plant-bugs.md"
+gives = "plants:caught"
+back = "build"
+
+[step.three-systems]
+about = "The tests on Linux, macOS and Windows."
+does = "command"
+run = "gh workflow run ci.yml"
+gives = "systems:pass"
+back = "build"
+
+[step.measure]
+does = "agent"
+role = "roles/measure.md"
+gives = "report:written"
+
+[step.decide]
+about = "Formats and design questions are the owner's."
+does = "human"
+gives = "decision:taken"
+back = "measure"
+
+[step.mutants]
+does = "command"
+run = "gh workflow run gate.yml"
+gives = "mutants:run"
+
+[step.fuzz]
+about = "Every fuzz target for half an hour."
+does = "command"
+run = "gh workflow run fuzz.yml"
+gives = "fuzz:run"
+
+[step.trials]
+title = "Crash trials"
+about = "Power cut at any write, 200 seeds or more."
+does = "command"
+run = "cargo test --release -- --ignored trial"
+gives = "trials:run"
+
+[step.read-findings]
+about = "Each change no test caught: a missing test, or one that changes nothing."
+does = "agent"
+role = "roles/read-findings.md"
+gives = "findings:sorted"

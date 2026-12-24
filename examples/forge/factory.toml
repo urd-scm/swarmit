@@ -1,0 +1,80 @@
+# A web interface: a shorter process than Urd's, and a release.
+# The packages after `browse` and `urd-tokens` are proposals, not decisions.
+[project]
+name = "Forge"
+about = "The web interface of Urd's repositories"
+
+[process.page]
+about = "A page or a change to one."
+steps = ["build", "types", "browser-tests", "look"]
+
+[process.release]
+about = "A version put online."
+steps = ["pack", "rehearse", "approve", "deploy"]
+
+[default]
+"*" = "page"
+
+[target.staging]
+about = "The forge on a server of its own, with the test repositories."
+
+[target.site]
+about = "The public forge."
+
+[signal.page-error]
+about = "A page answered with an error."
+from = "site"
+opens = "page"
+
+[step.build]
+does = "agent"
+role = "roles/build.md"
+gives = "change:written"
+
+[step.types]
+title = "Types and unit tests"
+does = "command"
+run = "npm run check && npm run lint && npm run test:unit -- --run"
+gives = "units:pass"
+back = "build"
+
+[step.browser-tests]
+about = "Every page, in a real browser, against a real server."
+does = "command"
+run = "npx playwright test"
+gives = "pages:pass"
+back = "build"
+
+[step.look]
+title = "Look at it"
+about = "The owner opens the page."
+does = "human"
+gives = "page:approved"
+back = "build"
+
+[step.pack]
+does = "command"
+run = "npm run build"
+gives = "build:made"
+
+[step.rehearse]
+does = "command"
+run = "scripts/deploy staging"
+gives = "staging:healthy"
+effect = "reversible"
+target = "staging"
+rollback = "scripts/rollback staging"
+
+[step.approve]
+does = "human"
+gives = "release:approved"
+back = "pack"
+
+[step.deploy]
+does = "command"
+run = "scripts/deploy site"
+needs = "release:approved"
+gives = "site:healthy"
+effect = "reversible"
+target = "site"
+rollback = "scripts/rollback site"

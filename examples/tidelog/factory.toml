@@ -1,0 +1,194 @@
+# An invented product, to show a whole loop: made, released, promoted, paid for, looked after.
+[project]
+name = "Tidelog"
+about = "An invented example: a tide journal for sailors, sold as an app"
+
+[limits]
+waiting = 3
+
+[default]
+"*" = "feature"
+"billing/**" = "careful"
+
+[process.feature]
+about = "Most changes to the app."
+steps = ["build", "check", "review", "try"]
+
+[process.careful]
+about = "Accounts and payments: tests first, and a real test purchase."
+steps = ["tests", "build", "check", "review", "test-purchase", "try"]
+
+[process.release]
+about = "A version sent to the stores."
+steps = ["pack", "beta", "approve-release", "submit", "store-review"]
+
+[process.promote]
+about = "Telling people."
+steps = ["draft", "check-claims", "approve-post", "buy-ads", "post"]
+
+[process.incident]
+about = "Something is wrong for the people who use it."
+steps = ["find-cause", "fix", "check", "approve-fix", "deploy-fix"]
+
+[target.testers]
+about = "Forty sailors with the beta."
+
+[target.store]
+about = "The app stores."
+
+[target.server]
+about = "The tide data, and the accounts."
+
+[target.audience]
+about = "The newsletter and two forums."
+
+[target.payments]
+about = "The payment provider. It holds the cards; Tidelog never does."
+
+[signal.rejected]
+about = "A store refused a version."
+from = "store"
+opens = "feature"
+
+[signal.review]
+about = "A person left a review."
+from = "store"
+opens = "feature"
+
+[signal.down]
+about = "The server is slow or down."
+from = "server"
+opens = "incident"
+
+[signal.refund]
+about = "Refunds went up."
+from = "payments"
+opens = "careful"
+
+[step.tests]
+title = "Write tests"
+does = "agent"
+role = "roles/build.md"
+gives = "tests:fail-first"
+
+[step.build]
+does = "agent"
+role = "roles/build.md"
+gives = "change:written"
+
+[step.check]
+does = "command"
+run = "make check"
+gives = "tests:pass"
+
+[step.review]
+does = "agent"
+role = "roles/review.md"
+gives = "review:passed"
+back = "build"
+
+[step.test-purchase]
+about = "Buys, refunds and buys again, with the provider's test cards."
+does = "command"
+run = "make test-purchase"
+gives = "purchase:pass"
+back = "build"
+
+[step.try]
+title = "Try it"
+does = "human"
+gives = "change:approved"
+back = "build"
+
+[step.pack]
+does = "command"
+run = "make package"
+gives = "package:signed"
+
+[step.beta]
+does = "command"
+run = "make beta"
+gives = "beta:sent"
+effect = "reversible"
+target = "testers"
+rollback = "make beta-previous"
+
+[step.approve-release]
+does = "human"
+gives = "release:approved"
+back = "pack"
+
+[step.submit]
+does = "command"
+run = "make submit"
+needs = "release:approved"
+gives = "store:received"
+effect = "permanent"
+target = "store"
+
+[step.store-review]
+title = "The store decides"
+about = "Watches for the store's answer."
+does = "command"
+run = "make store-status"
+gives = "store:accepted"
+back = "pack"
+
+[step.draft]
+does = "agent"
+role = "roles/draft.md"
+gives = "post:written"
+
+[step.check-claims]
+about = "Each claim against what the app does today."
+does = "agent"
+role = "roles/check-claims.md"
+gives = "claims:checked"
+back = "draft"
+
+[step.approve-post]
+title = "Approve text and budget"
+does = "human"
+gives = ["post:approved", "budget:approved"]
+back = "draft"
+
+[step.buy-ads]
+does = "command"
+run = "make ads"
+needs = "budget:approved"
+gives = "ads:running"
+effect = "money"
+target = "audience"
+budget = "80 EUR"
+
+[step.post]
+does = "command"
+run = "make post"
+needs = "post:approved"
+gives = "post:sent"
+effect = "permanent"
+target = "audience"
+
+[step.find-cause]
+does = "agent"
+role = "roles/find-cause.md"
+gives = "cause:found"
+
+[step.fix]
+does = "agent"
+role = "roles/build.md"
+gives = "change:written"
+
+[step.approve-fix]
+does = "human"
+gives = "fix:approved"
+back = "fix"
+
+[step.deploy-fix]
+title = "Deploy"
+does = "command"
+run = "make deploy"
+gives = "server:healthy"
+effect = "reversible"
+target = "server"
+rollback = "make rollback"

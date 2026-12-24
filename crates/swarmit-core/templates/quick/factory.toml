@@ -1,0 +1,25 @@
+[project]
+name = "My project"
+
+[process.quick]
+about = "Every change: built, checked, approved."
+steps = ["build", "check", "approve"]
+
+[step.build]
+about = "Makes the change the package describes."
+does = "agent"
+role = "roles/build.md"
+gives = "change:written"
+
+[step.check]
+about = "Runs the project's own checks."
+does = "command"
+run = "make test"
+gives = "tests:pass"
+back = "build"
+
+[step.approve]
+about = "A person reads the change."
+does = "human"
+gives = "change:approved"
+back = "build"

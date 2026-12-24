@@ -1,0 +1,140 @@
+[project]
+name = "My project"
+
+[limits]
+waiting = 3
+
+[default]
+"*" = "feature"
+
+[process.feature]
+about = "Most changes."
+steps = ["build", "check", "review", "approve"]
+
+[process.tests-first]
+about = "What must not break: the tests are written, and seen failing, before the code."
+steps = ["tests", "build", "check", "review", "approve"]
+
+[process.spike]
+about = "A question to answer. It ends in a decision, not in code."
+steps = ["research", "decide"]
+
+[step.research]
+about = "Looks for the answer and writes a report."
+does = "agent"
+role = "roles/research.md"
+gives = "report:written"
+
+[step.decide]
+does = "human"
+gives = "decision:taken"
+back = "research"
+
+[step.tests]
+title = "Write tests"
+about = "Writes the tests the change must pass, and shows them failing."
+does = "agent"
+role = "roles/tests.md"
+gives = "tests:fail-first"
+
+[step.build]
+does = "agent"
+role = "roles/build.md"
+gives = "change:written"
+
+[step.check]
+does = "command"
+run = "make test"
+gives = "tests:pass"
+back = "build"
+
+[step.review]
+about = "Read by an agent that did not write it."
+does = "agent"
+role = "roles/review.md"
+gives = "review:passed"
+back = "build"
+
+[step.approve]
+does = "human"
+gives = "change:approved"
+back = "build"
+
+[process.release]
+about = "Puts a version in front of people."
+steps = ["rehearse", "approve-release", "publish"]
+
+[process.incident]
+about = "Something is wrong in production."
+steps = ["find-cause", "build", "check", "approve", "publish"]
+
+[process.announce]
+about = "Tells people about it."
+steps = ["draft", "approve-post", "post"]
+
+[target.staging]
+about = "A copy of the site, for rehearsals."
+
+[target.production]
+about = "The site people use."
+
+[target.channels]
+about = "The newsletter and the social accounts."
+
+[signal.alert]
+about = "The site is down or slow."
+from = "production"
+opens = "incident"
+
+[signal.feedback]
+about = "Someone asks for something."
+from = "channels"
+opens = "feature"
+
+[step.rehearse]
+about = "Puts the version on staging and checks it there."
+does = "command"
+run = "make deploy-staging"
+gives = "staging:healthy"
+effect = "reversible"
+target = "staging"
+rollback = "make rollback-staging"
+
+[step.approve-release]
+does = "human"
+gives = "release:approved"
+back = "rehearse"
+
+[step.publish]
+does = "command"
+run = "make deploy"
+gives = "production:healthy"
+effect = "reversible"
+target = "production"
+rollback = "make rollback"
+
+[step.find-cause]
+does = "agent"
+role = "roles/find-cause.md"
+gives = "cause:found"
+
+[step.draft]
+about = "Writes the post, each claim with its proof."
+does = "agent"
+role = "roles/draft.md"
+gives = "post:written"
+
+[step.approve-post]
+title = "Approve the text"
+does = "human"
+gives = "post:approved"
+back = "draft"
+
+[step.post]
+about = "Sends exactly the text that was approved."
+does = "command"
+run = "make announce"
+needs = ["post:approved"]
+gives = "post:sent"
+effect = "permanent"
+target = "channels"
