@@ -110,6 +110,58 @@ textarea {
 	opacity: 0.5;
 	cursor: default;
 }
+/* A form that has the page to itself. */
+.sheet {
+	flex: 1;
+	overflow-y: auto;
+	padding: 2rem max(1.25rem, calc(50% - 20rem));
+	display: flex;
+	flex-direction: column;
+	align-items: start;
+	gap: 1.25rem;
+}
+.sheet h2 {
+	font-size: 1.625rem;
+}
+.sheet label {
+	width: 100%;
+	font-weight: 700;
+}
+.sheet small {
+	display: block;
+	font-weight: 400;
+	color: var(--muted);
+}
+.sheet select {
+	display: block;
+	padding: 0.5rem;
+	border: 1px solid var(--slack);
+	border-radius: 8px;
+	background: var(--surface);
+}
+.sheet :is(input[type='text'], textarea, select) {
+	margin-top: 0.3rem;
+	font-weight: 400;
+}
+.sheet fieldset {
+	margin: 0;
+	padding: 0;
+	border: 0;
+}
+.sheet legend {
+	padding: 0;
+	font-weight: 700;
+}
+.sheet .tick {
+	display: flex;
+	align-items: baseline;
+	gap: 0.5rem;
+	font-weight: 400;
+}
+.error {
+	color: var(--you-text);
+	white-space: pre-wrap;
+}
 a {
 	color: inherit;
 }

@@ -6,8 +6,11 @@ const node = (page: Page, id: string) => page.locator(`a.node[href="?package=${i
 
 const FOLDER = 'test-results/factories';
 
-test('the first page is the map of the first project', async ({ page }) => {
+test('the first page lists the projects, and each leads to its map', async ({ page }) => {
 	await page.goto('/');
+	await expect(page.getByRole('link', { name: /Cairn.*1 waits for you/ })).toBeVisible();
+	await expect(page.getByRole('link', { name: 'Start a project' })).toHaveCount(0);
+	await page.getByRole('link', { name: /Tidelog/ }).click();
 	await expect(page).toHaveURL(/\/tidelog$/);
 	await expect(node(page, 'subscription')).toBeVisible();
 	await page.getByLabel('Project').selectOption('Cairn');

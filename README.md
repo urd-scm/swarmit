@@ -19,18 +19,19 @@ $ swarmit map examples/tidelog examples/cairn examples/sprout
 The map is at http://localhost:4600
 ```
 
-`map` only shows. To work, go to a project of yours, in git:
+`map` only shows. To manage projects and have the work done:
 
 ```console
-$ swarmit init software        # or quick, or product
-$ $EDITOR factory.toml         # put your own commands in the place of `make test`
-$ git add -A && git commit -m "Add a factory"
-$ swarmit new "What you want" --process idea --plan "In a few sentences."
 $ swarmit work
 Open http://localhost:4600/key/…
 ```
 
-Open that address and choose **Start work**. The page shows each step as it runs, and turns
+Open that address. **Start a project** writes its plans in a new folder or in a repository you
+have, and **Open a folder** takes one that is there. Then say what you want in a package that
+follows the process `idea`, put your own commands in `factory.toml` in the place of
+`make test`, and choose **Start work**. swarmit remembers which projects are open.
+
+The page shows each step as it runs, and turns
 orange where it waits for you: read the change, then approve it or send it back with a
 reason. `Ctrl-C` ends the agents, and the next `swarmit work` goes on from there.
 
@@ -54,7 +55,7 @@ database with long processes and gates, and `sprout` a small site with a release
 | `explain <package>` | where a package is, why, and what it waits for |
 | `new <title>` | write a package |
 | `signal <name> <title>` | something happened in the world: proposes the package it opens, for you to accept |
-| `work` | do the work, and steer it from the browser |
+| `work` | manage projects from the browser, and do their work |
 | `map` | only show |
 | `land` | in a process: put the change on the base branch, as one commit |
 

@@ -1,40 +1,40 @@
 //! Notices when a factory's files change, by looking. A few hundred small files twice a
 //! second cost nothing, and looking works the same on every system and every disk.
 
-use crate::Served;
+use crate::Projects;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 use swarmit_core::Factory;
-use tokio::sync::broadcast;
 
 const EVERY: Duration = Duration::from_millis(500);
 
 type Seen = BTreeMap<PathBuf, (Option<SystemTime>, u64)>;
 
-pub(crate) async fn watch(factories: Vec<Served>, changes: broadcast::Sender<String>) {
-    let look = move |factories: Vec<Served>| {
-        tokio::task::spawn_blocking(move || {
-            let seen: Vec<Seen> = factories.iter().map(|s| files(&s.folder)).collect();
-            (factories, seen)
-        })
-    };
-    let Ok((mut factories, mut before)) = look(factories).await else {
-        return;
-    };
+pub(crate) async fn watch(projects: Arc<Projects>) {
+    let mut before: BTreeMap<PathBuf, Seen> = BTreeMap::new();
     loop {
-        tokio::time::sleep(EVERY).await;
-        let Ok((same, now)) = look(factories).await else {
+        let looking = projects.clone();
+        let look = move || {
+            let all = looking.all().into_iter();
+            all.map(|p| (p.id, files(&p.folder), p.folder)).collect()
+        };
+        let Ok(now): Result<Vec<_>, _> = tokio::task::spawn_blocking(look).await else {
             return;
         };
-        factories = same;
-        for ((served, before), now) in factories.iter().zip(&before).zip(&now) {
-            if before != now {
+        for (id, seen, folder) in &now {
+            // One just opened was told of already.
+            if before.get(folder).is_some_and(|before| before != seen) {
                 // Nobody listening is no failure.
-                let _ = changes.send(served.id.clone());
+                let _ = projects.changes.send(id.clone());
             }
         }
-        before = now;
+        before = now
+            .into_iter()
+            .map(|(_, seen, folder)| (folder, seen))
+            .collect();
+        tokio::time::sleep(EVERY).await;
     }
 }
 

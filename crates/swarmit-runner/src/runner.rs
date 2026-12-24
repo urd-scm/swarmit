@@ -4,7 +4,7 @@ use crate::agent::{self, Heard, Window};
 use crate::child::{self, Ending, shell};
 use crate::git::{Copy, FileChange, git};
 use crate::runs::{self, Kind, Line, Recorder, Run};
-use crate::{ASK, log};
+use crate::{ASK, log, write};
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use std::cmp::Reverse;
@@ -581,8 +581,12 @@ impl Runner {
                     .iter()
                     .rev()
                     .find(|e| matches!(e.result, Outcome::Paused | Outcome::Resumed));
+                // Its own file can say `paused` too.
+                write::unpause(&self.folder, id)?;
                 if last.is_none_or(|e| e.result == Outcome::Resumed) {
-                    return Err("its own file says `paused`: take that line out".into());
+                    drop(state);
+                    (self.changed)();
+                    return Ok(());
                 }
                 (Outcome::Resumed, None)
             }
