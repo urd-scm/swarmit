@@ -19,7 +19,7 @@ export default defineConfig({
 	],
 	webServer: [
 		{
-			command: `rm -rf test-results/factories && mkdir -p test-results/factories && cp -r ../examples/* test-results/factories && cp -r ../examples/forge test-results/factories/live && cp -r ../examples/forge test-results/factories/broken && ../target/debug/swarmit map --port ${PORT} test-results/factories/tidelog test-results/factories/urd test-results/factories/live test-results/factories/broken`,
+			command: `rm -rf test-results/factories && mkdir -p test-results/factories && cp -r ../examples/* test-results/factories && cp -r ../examples/sprout test-results/factories/live && cp -r ../examples/sprout test-results/factories/broken && ../target/debug/swarmit map --port ${PORT} test-results/factories/tidelog test-results/factories/cairn test-results/factories/live test-results/factories/broken`,
 			url: `http://localhost:${PORT}`,
 			reuseExistingServer: false
 		},

@@ -1,16 +1,15 @@
-# Urd's way of working, as its planning notes describe it.
+# An invented product where a mistake is costly: long processes, and gates.
 [project]
-name = "Urd"
-about = "Version control built for AI agents"
+name = "Cairn"
+about = "An invented example: a small database for weather stations"
 
 [limits]
 waiting = 3
 
 [default]
 "*" = "fast"
-"crates/urd-types/**" = "full"
-"crates/urd-segstore/**" = "full"
-"crates/urd-meta/**" = "full"
+"src/format/**" = "full"
+"src/journal/**" = "full"
 
 [process.fast]
 about = "Every package: a short plan, tests first, normal tests, one read of the change."
@@ -25,7 +24,7 @@ about = "A question to measure. It ends in the owner's decision."
 steps = ["measure", "decide"]
 
 [process.gate]
-about = "The long checks, at each big step, on GitHub and never on a laptop."
+about = "The long checks, at each big step, and never on a laptop."
 steps = ["mutants", "fuzz", "trials", "read-findings"]
 
 [signal.five-merged]
@@ -43,20 +42,20 @@ role = "roles/plan.md"
 gives = "plan:written"
 
 [step.build]
-about = "Writes the tests, then the code, in a worktree of its own."
+about = "Writes the tests, then the code, in a copy of its own."
 does = "agent"
 role = "roles/build.md"
 gives = "change:written"
 
 [step.check]
-about = "Formatting, lints and tests, by CI on Linux."
+about = "Formatting, lints and tests."
 does = "command"
-run = "gh pr checks --watch"
+run = "make check"
 gives = "tests:pass"
 back = "build"
 
 [step.review]
-about = "The planner reads the whole change."
+about = "Another agent reads the whole change."
 does = "agent"
 role = "roles/review.md"
 gives = "review:passed"
@@ -72,7 +71,7 @@ back = "build"
 [step.three-systems]
 about = "The tests on Linux, macOS and Windows."
 does = "command"
-run = "gh workflow run ci.yml"
+run = "make check-everywhere"
 gives = "systems:pass"
 back = "build"
 
@@ -89,20 +88,20 @@ back = "measure"
 
 [step.mutants]
 does = "command"
-run = "gh workflow run gate.yml"
+run = "make mutants"
 gives = "mutants:run"
 
 [step.fuzz]
 about = "Every fuzz target for half an hour."
 does = "command"
-run = "gh workflow run fuzz.yml"
+run = "make fuzz"
 gives = "fuzz:run"
 
 [step.trials]
 title = "Crash trials"
 about = "Power cut at any write, 200 seeds or more."
 does = "command"
-run = "cargo test --release -- --ignored trial"
+run = "make trials"
 gives = "trials:run"
 
 [step.read-findings]

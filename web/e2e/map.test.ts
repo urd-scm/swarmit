@@ -10,8 +10,8 @@ test('the first page is the map of the first project', async ({ page }) => {
 	await page.goto('/');
 	await expect(page).toHaveURL(/\/tidelog$/);
 	await expect(node(page, 'subscription')).toBeVisible();
-	await page.getByLabel('Project').selectOption('Urd');
-	await expect(node(page, 'ws-server')).toBeVisible();
+	await page.getByLabel('Project').selectOption('Cairn');
+	await expect(node(page, 'journal')).toBeVisible();
 });
 
 test('a package says why it is where it is, and shows the way it took', async ({ page }) => {
@@ -77,14 +77,14 @@ test('the processes show what they change outside, and what comes back', async (
 
 test('the page follows the files', { tag: '@writes' }, async ({ page }) => {
 	await page.goto('/live');
-	const workspaces = node(page, 'workspaces');
-	await expect(workspaces).toContainText('Ready: Build');
-	const file = `${FOLDER}/live/packages/workspaces.md`;
+	const swaps = node(page, 'swaps');
+	await expect(swaps).toContainText('Ready: Build');
+	const file = `${FOLDER}/live/packages/swaps.md`;
 	const text = await readFile(file, 'utf8');
 	const log =
 		'log = [{ at = 2026-12-24T08:00:00Z, step = "build", result = "started", by = "ada" }]';
 	await writeFile(file, text.replace('touches', `${log}\ntouches`));
-	await expect(workspaces).toContainText('Build, by ada');
+	await expect(swaps).toContainText('Build, by ada');
 });
 
 test(
