@@ -189,3 +189,7 @@ The types in `web/src/lib/gen` are written by `cargo test`. To work on the inter
 Copyright (C) 2026 Cédric Legendre. swarmit is free software under the
 [GNU Affero General Public License, version 3](LICENSE): who offers a modified version over a
 network must offer its source to the people who use it.
+
+The files `swarmit init` writes into your project, those of `crates/swarmit-core/templates`,
+are an exception: they are under [CC0](https://creativecommons.org/publicdomain/zero/1.0/),
+so your project keeps its own licence.
