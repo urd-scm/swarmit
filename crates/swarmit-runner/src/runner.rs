@@ -148,6 +148,17 @@ impl Runner {
                 folder.display()
             )
         })?;
+        if let Ok(factory) = Factory::load(&folder, None)
+            && let Some(code) = &factory.repository
+        {
+            let code = folder.join(code);
+            git(&code, &["rev-parse", "--verify", "-q", "HEAD"]).map_err(|_| {
+                format!(
+                    "`repository` names {}, which is not a git repository with a commit",
+                    code.display()
+                )
+            })?;
+        }
         let own = folder.join(".swarmit");
         let make = || -> std::io::Result<File> {
             fs::create_dir_all(own.join("running"))?;
@@ -414,6 +425,20 @@ impl Runner {
         (self.changed)();
     }
 
+    /// The copy a package is worked in: of the code, or of the factory's own files when its
+    /// process changes the packages and those are kept apart.
+    fn copy(&self, factory: &Factory, id: &str) -> Result<Copy, String> {
+        match &factory.repository {
+            Some(code) if !plans(factory, id) => {
+                let code = self.folder.join(code);
+                Copy::describe(&self.folder, &code, factory.base.as_deref(), id)
+            }
+            // `base` is a branch of the code, which may have no namesake here.
+            Some(_) => Copy::describe(&self.folder, &self.folder, None, id),
+            None => Copy::describe(&self.folder, &self.folder, factory.base.as_deref(), id),
+        }
+    }
+
     /// Takes a finished package's copy away.
     fn tidy(&self, id: &str) {
         let Ok(factory) = self.load() else { return };
@@ -421,8 +446,8 @@ impl Runner {
             .packages
             .iter()
             .any(|p| p.id == id && p.status == Status::Done);
-        if done && let Ok(copy) = Copy::describe(&self.folder, factory.base.as_deref(), id) {
-            copy.remove(&self.folder);
+        if done && let Ok(copy) = self.copy(&factory, id) {
+            copy.remove();
             let _ = fs::remove_file(self.prepared(id));
         }
     }
@@ -452,7 +477,7 @@ impl Runner {
             .ok_or("its process is gone")?;
         let recorder = Recorder::new(&self.folder, id, &step.id)
             .map_err(|e| format!("can't keep a record: {e}"))?;
-        let copy = Copy::describe(&self.folder, factory.base.as_deref(), id)?;
+        let copy = self.copy(factory, id)?;
         let work = Work {
             runner: self,
             factory,
@@ -463,10 +488,12 @@ impl Runner {
             stop,
         };
 
-        if copy.make(&self.folder)? {
+        if copy.make()? {
             let _ = fs::remove_file(self.prepared(id));
         }
-        if let Some(setup) = &factory.setup
+        // What prepares the code has nothing to prepare among plans.
+        let apart = factory.repository.is_some() && process.plans;
+        if let Some(setup) = factory.setup.as_ref().filter(|_| !apart)
             && !self.prepared(id).exists()
         {
             recorder.add(Kind::Note, format!("Preparing the copy: {setup}"));
@@ -590,8 +617,8 @@ impl Runner {
         if !factory.packages.iter().any(|p| p.id == id) {
             return Err(format!("no package is named \"{id}\""));
         }
-        let copy = Copy::describe(&self.folder, factory.base.as_deref(), id)?;
-        copy.change(&self.folder, id)
+        let copy = self.copy(&factory, id)?;
+        copy.change(id)
             .map(|(patch, files)| Change { files, patch })
     }
 
@@ -664,6 +691,7 @@ impl Work<'_> {
         command
             .current_dir(&self.copy.folder)
             .env("SWARMIT_ROOT", &self.runner.folder)
+            .env("SWARMIT_REPOSITORY", &self.copy.repository)
             .env("SWARMIT_PACKAGE", &self.package.id)
             .env("SWARMIT_TITLE", &self.package.title)
             .env("SWARMIT_BASE", &self.copy.base)
@@ -862,6 +890,15 @@ impl Runner {
                 .insert(format!("{agent}, {}", window.name), window);
         }
     }
+}
+
+/// Whether a package's process changes the packages themselves.
+fn plans(factory: &Factory, id: &str) -> bool {
+    let package = factory.packages.iter().find(|p| p.id == id);
+    package.is_some_and(|package| {
+        let mut processes = factory.processes.iter();
+        processes.any(|p| p.id == package.process && p.plans)
+    })
 }
 
 /// How a command ended, in words, with the last it printed.

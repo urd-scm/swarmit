@@ -49,6 +49,8 @@ pub struct FileChange {
 
 /// A package's own copy of the repository.
 pub(crate) struct Copy {
+    /// The project's folder in the person's own checkout.
+    pub(crate) repository: PathBuf,
     /// Its top folder.
     pub(crate) top: PathBuf,
     /// The project's folder in it.
@@ -67,12 +69,19 @@ pub(crate) fn current_branch(folder: &Path) -> Result<String, String> {
 }
 
 impl Copy {
-    pub(crate) fn describe(root: &Path, base: Option<&str>, package: &str) -> Result<Self, String> {
-        let prefix = git(root, &["rev-parse", "--show-prefix"])
-            .map_err(|_| format!("{} is not in a git repository", root.display()))?;
-        let base = base.map_or_else(|| current_branch(root), |b| Ok(b.to_owned()))?;
-        let top = root.join(".swarmit/work").join(package);
+    /// `folder` is the factory's, which keeps the copies; `repository`, the code's.
+    pub(crate) fn describe(
+        folder: &Path,
+        repository: &Path,
+        base: Option<&str>,
+        package: &str,
+    ) -> Result<Self, String> {
+        let prefix = git(repository, &["rev-parse", "--show-prefix"])
+            .map_err(|_| format!("{} is not in a git repository", repository.display()))?;
+        let base = base.map_or_else(|| current_branch(repository), |b| Ok(b.to_owned()))?;
+        let top = folder.join(".swarmit/work").join(package);
         Ok(Self {
+            repository: repository.into(),
             folder: top.join(&prefix),
             top,
             branch: format!("swarmit/{package}"),
@@ -86,19 +95,26 @@ impl Copy {
     }
 
     /// Makes the copy from the base, or finds it as it was left. Says whether it is new.
-    pub(crate) fn make(&self, root: &Path) -> Result<bool, String> {
+    pub(crate) fn make(&self) -> Result<bool, String> {
         if self.exists() {
             return Ok(false);
         }
-        git(root, &["worktree", "prune"])?;
+        git(&self.repository, &["worktree", "prune"])?;
         let top = self.top.to_string_lossy();
-        let known = git(root, &["rev-parse", "--verify", "-q", &self.reference()]).is_ok();
+        let known = git(
+            &self.repository,
+            &["rev-parse", "--verify", "-q", &self.reference()],
+        )
+        .is_ok();
         if known {
-            git(root, &["worktree", "add", "-q", &top, &self.branch])?;
+            git(
+                &self.repository,
+                &["worktree", "add", "-q", &top, &self.branch],
+            )?;
         } else {
             let base = format!("refs/heads/{}", self.base);
             git(
-                root,
+                &self.repository,
                 &[
                     "worktree",
                     "add",
@@ -202,23 +218,27 @@ impl Copy {
 
     /// The whole change, as a patch and as a list of files: of the branch while there is
     /// one, then of the commit that landed.
-    pub(crate) fn change(
-        &self,
-        root: &Path,
-        package: &str,
-    ) -> Result<(String, Vec<FileChange>), String> {
-        let range = if git(root, &["rev-parse", "-q", "--verify", &self.reference()]).is_ok() {
+    pub(crate) fn change(&self, package: &str) -> Result<(String, Vec<FileChange>), String> {
+        let range = if git(
+            &self.repository,
+            &["rev-parse", "-q", "--verify", &self.reference()],
+        )
+        .is_ok()
+        {
             format!("{}...{}", self.base, self.branch)
         } else {
             let grep = format!("--grep=^Package: {package}$");
-            let commit = git(root, &["log", "-1", "--format=%H", &grep, &self.base])?;
+            let commit = git(
+                &self.repository,
+                &["log", "-1", "--format=%H", &grep, &self.base],
+            )?;
             if commit.is_empty() {
                 return Ok((String::new(), Vec::new()));
             }
             format!("{commit}^!")
         };
         let patch = git(
-            root,
+            &self.repository,
             &[
                 "diff",
                 "--no-ext-diff",
@@ -227,7 +247,10 @@ impl Copy {
                 &range,
             ],
         )?;
-        let counts = names(root, &["diff", "--numstat", "--no-renames", "-z", &range])?;
+        let counts = names(
+            &self.repository,
+            &["diff", "--numstat", "--no-renames", "-z", &range],
+        )?;
         let files = counts
             .iter()
             .filter_map(|line| {
@@ -243,16 +266,19 @@ impl Copy {
     }
 
     /// Takes the copy away once its work is done. The branch goes only if it landed.
-    pub(crate) fn remove(&self, root: &Path) {
+    pub(crate) fn remove(&self) {
         if self.exists() {
             // Git refuses when something is not committed: then it all stays.
-            let removed = git(root, &["worktree", "remove", &self.top.to_string_lossy()]);
+            let removed = git(
+                &self.repository,
+                &["worktree", "remove", &self.top.to_string_lossy()],
+            );
             let landed = git(
-                root,
+                &self.repository,
                 &["merge-base", "--is-ancestor", &self.branch, &self.base],
             );
             if removed.is_ok() && landed.is_ok() {
-                let _ = git(root, &["branch", "-q", "-D", &self.branch]);
+                let _ = git(&self.repository, &["branch", "-q", "-D", &self.branch]);
             }
         }
     }

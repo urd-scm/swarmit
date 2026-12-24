@@ -35,6 +35,8 @@ pub(crate) struct ProjectFile {
     /// The folder of the packages, from the folder of `factory.toml`.
     #[serde(default = "packages")]
     pub(crate) packages: String,
+    /// The folder of the code, from the folder of `factory.toml`, when it is another.
+    pub(crate) repository: Option<String>,
     /// The branch work starts from and lands on; the one checked out, if not said.
     pub(crate) base: Option<String>,
     /// Run once in the fresh copy of the repository each package gets.
@@ -117,6 +119,9 @@ pub(crate) struct ProcessFile {
     #[serde(default)]
     pub(crate) about: String,
     pub(crate) steps: Vec<String>,
+    /// Whether it changes the packages themselves rather than the code.
+    #[serde(default)]
+    pub(crate) plans: bool,
 }
 
 #[derive(Deserialize)]

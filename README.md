@@ -67,6 +67,7 @@ An extract that shows every key. `swarmit init product` writes a whole one.
 ```toml
 [project]
 name = "My project"
+repository = "../code"         # where the code is, when the plans are kept apart from it
 base = "main"                  # where work starts and lands; the branch checked out, if not said
 setup = "npm ci"               # prepares each fresh copy of the repository
 
@@ -153,8 +154,11 @@ line at a time, and where the package stands is computed from that log and store
 Commit both: they are the project's memory. `process` names a process, `paused` gives a reason
 to stop, and `done` gives the time of work finished before anything kept a log.
 
-A command gets `SWARMIT_PACKAGE`, `SWARMIT_TITLE`, `SWARMIT_BASE` and `SWARMIT_ROOT`, the
-project's own folder. One that ends with code 75 asks for a person instead of failing.
+A command gets `SWARMIT_PACKAGE`, `SWARMIT_TITLE`, `SWARMIT_BASE`, `SWARMIT_ROOT`, the
+folder of `factory.toml`, and `SWARMIT_REPOSITORY`, the folder of the code. One that ends with code 75 asks for a person instead of failing.
+
+With `repository`, plans can be private while the code is public. A process with `plans = true`
+then works on the packages' own repository: that is how an agent cuts an idea into packages.
 
 ## What it guarantees, and what it does not
 

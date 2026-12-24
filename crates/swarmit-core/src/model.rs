@@ -17,6 +17,8 @@ pub struct Factory {
     pub workers: u32,
     /// How many failures in a row before a person is asked.
     pub attempts: u32,
+    /// The folder of the code, from the factory's own, when it is another.
+    pub repository: Option<String>,
     /// The branch work starts from and lands on; the one checked out, if none.
     pub base: Option<String>,
     /// What prepares a fresh copy of the repository.
@@ -97,6 +99,8 @@ pub struct Process {
     pub about: String,
     /// Its steps, first to last.
     pub steps: Vec<Step>,
+    /// Whether it changes the packages themselves rather than the code.
+    pub plans: bool,
 }
 
 /// One thing to do, by someone, that ends on evidence.

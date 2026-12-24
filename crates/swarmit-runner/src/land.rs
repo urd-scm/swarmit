@@ -26,13 +26,14 @@ pub enum Landing {
 ///
 /// When git can't do something it should.
 pub fn land(
-    root: &Path,
+    folder: &Path,
+    repository: &Path,
     base: Option<&str>,
     package: &str,
     title: &str,
     check: Option<&str>,
 ) -> Result<Landing, String> {
-    let copy = Copy::describe(root, base, package)?;
+    let copy = Copy::describe(folder, repository, base, package)?;
     if !copy.exists() {
         return Err(format!(
             "{package} has no copy of the repository to land from"
@@ -85,8 +86,8 @@ pub fn land(
             &copy.top,
             &["commit-tree", "HEAD^{tree}", "-p", &old, "-m", &message],
         )?;
-        if let Err(e) = advance(root, &copy.base, &old, &commit) {
-            if git(root, &["rev-parse", &copy.base])? != old {
+        if let Err(e) = advance(repository, &copy.base, &old, &commit) {
+            if git(repository, &["rev-parse", &copy.base])? != old {
                 continue;
             }
             return Ok(Landing::Blocked(format!(

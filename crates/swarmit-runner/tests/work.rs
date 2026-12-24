@@ -423,7 +423,7 @@ fn commit(dir: &TempDir, file: &str, text: &str) {
 fn landing_makes_one_commit_and_moves_the_files() {
     let (dir, runner) = ready_to_land();
     commit(&dir, "other.txt", "other");
-    let land = |check| land(dir.path(), None, "one", "One", check).unwrap();
+    let land = |check| land(dir.path(), dir.path(), None, "one", "One", check).unwrap();
     assert!(
         matches!(land(Some("false")), Landing::Refused(_)),
         "the two together don't pass"
@@ -476,7 +476,7 @@ fn landing_makes_one_commit_and_moves_the_files() {
 fn a_conflict_goes_back_to_the_agent_with_its_marks() {
     let (dir, runner) = ready_to_land();
     commit(&dir, "made.txt", "theirs");
-    match land(dir.path(), None, "one", "One", None).unwrap() {
+    match land(dir.path(), dir.path(), None, "one", "One", None).unwrap() {
         Landing::Refused(why) => assert!(why.contains("made.txt"), "{why}"),
         other => panic!("{other:?}"),
     }
@@ -513,7 +513,7 @@ fn a_conflict_goes_back_to_the_agent_with_its_marks() {
             .contains("conflicts, marked by git")
     );
     assert!(matches!(
-        land(dir.path(), None, "one", "One", None).unwrap(),
+        land(dir.path(), dir.path(), None, "one", "One", None).unwrap(),
         Landing::Landed(_)
     ));
     assert_eq!(
@@ -569,4 +569,38 @@ fn a_package_is_written_and_a_signal_only_proposes() {
     runner.act(&id, Act::Resume).unwrap();
     until(&dir, &id, Status::Waiting);
     assert!(signal(dir.path(), "none", "x", "").is_err());
+}
+
+#[test]
+fn plans_can_be_kept_apart_from_the_code() {
+    let code = project(BASE, "", &[]);
+    let toml = format!(
+        "{}\n[process.idea]\nplans = true\nsteps = [\"build\", \"approve\"]\n[default]\n\"*\" = \"main\"\n",
+        BASE.replace(
+            "name = \"Test\"",
+            &format!(
+                "name = \"Test\"\nbase = \"main\"\nsetup = \"touch prepared\"\nrepository = {:?}",
+                code.path()
+            )
+        )
+    );
+    let dir = project(&toml, GOOD, &[("one", ""), ("split", "process = \"idea\"")]);
+    git(dir.path(), &["branch", "-m", "plans"]);
+    let runner = open(&dir);
+    until(&dir, "one", Status::Waiting);
+    until(&dir, "split", Status::Waiting);
+    let branch = ["rev-parse", "--verify", "-q", "swarmit/one"];
+    assert_ne!(git(code.path(), &branch), "");
+    assert_eq!(git(dir.path(), &["branch", "--list", "swarmit/one"]), "");
+    let split = git(dir.path(), &["rev-parse", "--verify", "swarmit/split"]);
+    assert_ne!(split, "");
+    assert_eq!(git(code.path(), &["branch", "--list", "swarmit/split"]), "");
+    assert!(dir.path().join(".swarmit/work/one.prepared").exists());
+    assert!(!dir.path().join(".swarmit/work/split.prepared").exists());
+    assert_eq!(runner.change("split").unwrap().files[0].path, "made.txt");
+
+    let landed = land(dir.path(), code.path(), Some("main"), "one", "One", None).unwrap();
+    assert!(matches!(landed, Landing::Landed(_)));
+    assert!(code.path().join("made.txt").exists());
+    assert_eq!(git(code.path(), &["status", "--short"]), "");
 }

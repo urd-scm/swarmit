@@ -79,7 +79,10 @@ impl Factory {
         let processes: Vec<Process> = file
             .process
             .into_iter()
-            .map(|(id, p)| process(id, p.about, &p.steps, &steps, &mut problems))
+            .map(|(id, p)| Process {
+                plans: p.plans,
+                ..process(id, p.about, &p.steps, &steps, &mut problems)
+            })
             .collect();
         let mut factory = Self {
             name: file.project.name,
@@ -87,6 +90,7 @@ impl Factory {
             waiting_limit: file.limits.waiting,
             workers: file.limits.workers.unwrap_or(2),
             attempts: file.limits.attempts.unwrap_or(3).max(1),
+            repository: file.project.repository,
             base: file.project.base,
             setup: file.project.setup,
             agents: agents(file.agent),
@@ -228,6 +232,7 @@ fn process(
         placed.push(step);
     }
     Process {
+        plans: false,
         id,
         about,
         steps: placed,

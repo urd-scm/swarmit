@@ -31,6 +31,10 @@ workers: number,
  */
 attempts: number, 
 /**
+ * The folder of the code, from the factory's own, when it is another.
+ */
+repository: string | null, 
+/**
  * The branch work starts from and lands on; the one checked out, if none.
  */
 base: string | null, 
