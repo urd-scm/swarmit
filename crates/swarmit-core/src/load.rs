@@ -2,8 +2,8 @@
 
 use crate::files::{AgentFile, EntryFile, FactoryFile, LineFile, PackageFile, StepFile};
 use crate::model::{
-    Agent, Cli, Does, Entry, Factory, Package, Problem, Process, Severity, Signal, Status, Step,
-    Target,
+    Agent, Cli, Does, Effect, Entry, Factory, Followed, Package, Problem, Process, Severity,
+    Signal, Status, Step, Target,
 };
 use crate::{check, glob, state};
 use jiff::Timestamp;
@@ -123,9 +123,11 @@ impl Factory {
         let read = packages(
             &folder.join(&file.project.packages),
             &file.default,
+            &steps,
             &mut factory,
         )?;
         state::settle(&mut factory, read, moment);
+        check::begun(&mut factory, &steps);
         Ok(factory)
     }
 
@@ -202,25 +204,40 @@ fn process(
     steps: &BTreeMap<String, Step>,
     problems: &mut Vec<Problem>,
 ) -> Process {
-    let mut placed: Vec<Step> = Vec::new();
-    for name in names {
-        if placed.iter().any(|s| s.id == *name) {
-            problems.push(Problem::error(
-                format!("process {id}"),
+    let steps = place(names, steps, |name| {
+        problems.push(Problem::error(
+            format!("process {id}"),
+            if steps.contains_key(name) {
                 format!(
                     "names the step \"{name}\" twice; a package at that step could be at either"
-                ),
-            ));
-            continue;
-        }
-        let Some(step) = steps.get(name) else {
-            problems.push(Problem::error(
-                format!("process {id}"),
-                format!("names the step \"{name}\", which has no [step.{name}]"),
-            ));
+                )
+            } else {
+                format!("names the step \"{name}\", which has no [step.{name}]")
+            },
+        ));
+        None
+    });
+    Process {
+        plans: false,
+        id,
+        about,
+        steps,
+    }
+}
+
+/// Steps in their places. What can't be placed is told to `missing`, which can give another.
+fn place(
+    names: &[String],
+    steps: &BTreeMap<String, Step>,
+    mut missing: impl FnMut(&str) -> Option<Step>,
+) -> Vec<Step> {
+    let mut placed: Vec<Step> = Vec::new();
+    for name in names {
+        let twice = placed.iter().any(|s| s.id == *name);
+        let step = steps.get(name).filter(|_| !twice).cloned();
+        let Some(mut step) = step.or_else(|| missing(name)) else {
             continue;
         };
-        let mut step = step.clone();
         if step.back.is_empty() {
             // What a check or a review refuses was made by the step before it. An agent
             // tries again.
@@ -231,17 +248,53 @@ fn process(
         }
         placed.push(step);
     }
-    Process {
-        plans: false,
-        id,
-        about,
-        steps: placed,
+    placed
+}
+
+/// The process a package began, when it is not today's any more. A step whose definition is
+/// gone keeps its place: it may have passed long ago.
+fn began(
+    followed: Followed,
+    processes: &[Process],
+    steps: &BTreeMap<String, Step>,
+) -> Option<Process> {
+    let today = processes.iter().find(|p| p.id == followed.id);
+    if today.is_some_and(|p| Followed::from(p) == followed) {
+        return None;
     }
+    let placed = place(&followed.steps, steps, |name| {
+        Some(Step {
+            id: name.into(),
+            title: words(name),
+            about: String::new(),
+            does: Does::Human,
+            role: None,
+            agent: None,
+            changes: false,
+            minutes: 0,
+            run: None,
+            gives: Vec::new(),
+            needs: Vec::new(),
+            back: name.into(),
+            effect: Effect::None,
+            target: None,
+            rollback: None,
+            budget: None,
+            unattended: None,
+        })
+    });
+    Some(Process {
+        about: today.map_or_else(String::new, |p| p.about.clone()),
+        plans: followed.plans,
+        id: followed.id,
+        steps: placed,
+    })
 }
 
 fn packages(
     folder: &Path,
     rules: &BTreeMap<String, String>,
+    steps: &BTreeMap<String, Step>,
     factory: &mut Factory,
 ) -> Result<Vec<Read>, LoadError> {
     let mut paths = Vec::new();
@@ -275,7 +328,7 @@ fn packages(
                     Err(e) if e.kind() == io::ErrorKind::NotFound => String::new(),
                     other => other.map_err(|e| format!("its log can't be read: {e}"))?,
                 };
-                package(id.clone(), &text, &beside, rules, &factory.processes)
+                package(id.clone(), &text, &beside, rules, steps, &factory.processes)
             });
         match result {
             Ok(one) => read.push(one),
@@ -294,6 +347,7 @@ fn package(
     text: &str,
     beside: &str,
     rules: &BTreeMap<String, String>,
+    steps: &BTreeMap<String, Step>,
     processes: &[Process],
 ) -> Result<Read, String> {
     let text = text.replace("\r\n", "\n");
@@ -302,11 +356,12 @@ fn package(
         .and_then(|rest| rest.split_once("\n+++"))
         .ok_or("must begin with its settings, between two lines of +++")?;
     let file: PackageFile = toml::from_str(head).map_err(|e| e.to_string())?;
-    let (process, process_reason) = choose(&file, rules, processes)?;
+    let chosen = choose(&file, rules, processes);
 
     let done = file.done.as_ref().map(time).transpose()?;
     // What people wrote in the file comes first, then what swarmit added beside it.
     let mut entries = Vec::new();
+    let mut followed = None;
     for EntryFile {
         at,
         step,
@@ -324,8 +379,15 @@ fn package(
             .at
             .parse()
             .map_err(|_| wrong(format!("{} is not a time", line.at)))?;
+        followed = followed.or(line.process);
         entries.push((at, line.step, line.result, line.by, line.note));
     }
+
+    let (process, process_reason) = match &followed {
+        Some(f) => (f.id.clone(), "it began with it".into()),
+        None => chosen?,
+    };
+    let began = followed.and_then(|f| began(f, processes, steps));
 
     let mut times = Vec::new();
     let mut log = Vec::new();
@@ -351,6 +413,7 @@ fn package(
             touches: file.touches,
             process,
             process_reason,
+            began,
             log,
             status: Status::Ready,
             step: 0,

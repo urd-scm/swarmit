@@ -1,7 +1,7 @@
 //! What a project may not write: a process nobody could follow, or one that would act on
 //! the world with nobody's word.
 
-use crate::model::{Does, Effect, Factory, Problem, Process, Step};
+use crate::model::{Does, Effect, Factory, Problem, Process, Status, Step};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
@@ -90,6 +90,35 @@ pub(crate) fn factory(
         }
     }
     factory.problems = problems;
+}
+
+/// Checks the packages that go on with a process as it was: what they have left to do must
+/// still exist, and still ask a person where it must.
+pub(crate) fn begun(factory: &mut Factory, steps: &BTreeMap<String, Step>) {
+    let mut problems = Vec::new();
+    for package in &factory.packages {
+        let Some(process) = package.began.as_ref() else {
+            continue;
+        };
+        let left = process.steps.iter().skip(package.step);
+        let mut wrong: Vec<String> = left
+            .filter(|step| !steps.contains_key(&step.id))
+            .map(|step| {
+                let id = &step.id;
+                format!("began a process with the step \"{id}\", which has no [step.{id}] now")
+            })
+            .collect();
+        if package.status != Status::Done && wrong.is_empty() {
+            let process = one_process(process).into_iter();
+            wrong = process
+                .map(|w| format!("goes on with the process it began, which now {w}"))
+                .collect();
+        }
+        for message in wrong {
+            problems.push(Problem::error(format!("package {}", package.id), message));
+        }
+    }
+    factory.problems.append(&mut problems);
 }
 
 fn one_step(step: &Step, targets: &BTreeSet<&str>, folder: &Path) -> Vec<String> {

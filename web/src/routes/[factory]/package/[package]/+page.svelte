@@ -1,6 +1,7 @@
 <!-- One package, with room to read what it changes and what its workers say. -->
 <script lang="ts">
 	import { page } from '$app/state';
+	import { processOf } from '#lib/words.ts';
 	import About from '#lib/components/About.svelte';
 	import Activity from '#lib/components/Activity.svelte';
 	import Answer from '#lib/components/Answer.svelte';
@@ -9,7 +10,7 @@
 	import type { Change } from '#lib/types.ts';
 
 	const item = $derived(live.factory?.packages.find((p) => p.id === page.params['package']));
-	const process = $derived(live.factory?.processes.find((p) => p.id === item?.process));
+	const process = $derived(live.factory && item ? processOf(live.factory, item) : undefined);
 
 	let change = $state.raw<Change | null>(null);
 	let error = $state('');

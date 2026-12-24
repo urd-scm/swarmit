@@ -6,7 +6,7 @@ use serde::Serialize;
 use std::fs::{self, OpenOptions};
 use std::io::{self, Write as _};
 use std::path::Path;
-use swarmit_core::{Factory, Outcome};
+use swarmit_core::{Factory, Followed, Outcome};
 
 #[derive(Serialize)]
 struct Line<'a> {
@@ -17,6 +17,8 @@ struct Line<'a> {
     by: Option<&'a str>,
     #[serde(skip_serializing_if = "Option::is_none")]
     note: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    process: Option<Followed>,
 }
 
 /// Adds a line, and returns once it is on the disk: what follows may not be undone.
@@ -35,6 +37,7 @@ pub(crate) fn add(
         result,
         by,
         note: note.map(str::trim).filter(|n| !n.is_empty()),
+        process: begins(folder, &path, package, result)?,
     };
     let write = || -> io::Result<()> {
         let mut text = serde_json::to_string(&line)?;
@@ -48,6 +51,26 @@ pub(crate) fn add(
         file.sync_all()
     };
     write().map_err(|e| format!("can't write {}: {e}", path.display()))
+}
+
+/// The process to keep, when this is where the package begins it: what the project makes of
+/// that process later is for later packages.
+fn begins(
+    folder: &Path,
+    path: &Path,
+    package: &str,
+    result: Outcome,
+) -> Result<Option<Followed>, String> {
+    let begins = matches!(result, Outcome::Started | Outcome::Passed | Outcome::Failed);
+    let log = fs::read_to_string(path).unwrap_or_default();
+    if !begins || log.contains("\"process\":{") {
+        return Ok(None);
+    }
+    let factory = Factory::load(folder, None).map_err(|e| e.to_string())?;
+    let package = factory.packages.iter().find(|p| p.id == package);
+    Ok(package
+        .and_then(|package| factory.process_of(package))
+        .map(Followed::from))
 }
 
 pub(crate) fn now() -> String {

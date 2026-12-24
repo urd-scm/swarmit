@@ -1,7 +1,7 @@
 //! The files as people write them. An unknown key is an error: a typing mistake in a rule
 //! must never read as the rule's absence.
 
-use crate::model::{Cli, Does, Effect, Outcome};
+use crate::model::{Cli, Does, Effect, Followed, Outcome};
 use serde::Deserialize;
 use std::collections::BTreeMap;
 use toml::value::Datetime;
@@ -179,4 +179,6 @@ pub(crate) struct LineFile {
     pub(crate) result: Outcome,
     pub(crate) by: Option<String>,
     pub(crate) note: Option<String>,
+    /// The process it follows from here on, whatever becomes of factory.toml.
+    pub(crate) process: Option<Followed>,
 }
