@@ -26,7 +26,9 @@ pub(crate) fn settle(factory: &mut Factory, read: Vec<Read>, moment: Option<Time
             .log
             .truncate(times.iter().filter(|at| past(at)).count());
         if let Some(process) = factory.processes.iter().find(|p| p.id == package.process) {
-            replay(&mut package, process, &mut problems);
+            if let Some(reason) = replay(&mut package, process, factory.attempts, &mut problems) {
+                reasons.insert(package.id.clone(), reason);
+            }
             if done.as_ref().is_some_and(past) {
                 package.step = process.steps.len();
                 package.status = Status::Done;
@@ -52,11 +54,36 @@ pub(crate) fn settle(factory: &mut Factory, read: Vec<Read>, moment: Option<Time
     factory.packages = packages;
 }
 
-/// Follows a package's log through its process.
-fn replay(package: &mut Package, process: &Process, problems: &mut Vec<Problem>) {
+/// Follows a package's log through its process. Gives why it is paused or stuck, if it is.
+fn replay(
+    package: &mut Package,
+    process: &Process,
+    attempts: u32,
+    problems: &mut Vec<Problem>,
+) -> Option<String> {
     let mut at = 0;
     let mut started = false;
+    let mut failures = 0;
+    let mut stuck: Option<String> = None;
+    let mut paused: Option<String> = None;
     for entry in &package.log {
+        // A pause is about the whole package, wherever it is.
+        match entry.result {
+            Outcome::Paused => {
+                paused = Some(
+                    entry
+                        .note
+                        .clone()
+                        .unwrap_or_else(|| "a person asked".into()),
+                );
+                continue;
+            }
+            Outcome::Resumed => {
+                paused = None;
+                continue;
+            }
+            _ => {}
+        }
         let Some(step) = process.steps.get(at).filter(|step| step.id == entry.step) else {
             let expected = process
                 .steps
@@ -72,10 +99,43 @@ fn replay(package: &mut Package, process: &Process, problems: &mut Vec<Problem>)
             break;
         };
         started = entry.result == Outcome::Started;
+        let was_stuck = stuck.take().is_some();
         match entry.result {
-            Outcome::Started => {}
-            Outcome::Passed => at += 1,
+            Outcome::Started | Outcome::Paused | Outcome::Resumed => {}
+            Outcome::Retried => failures = 0,
+            Outcome::Stopped => {
+                stuck = Some(
+                    entry
+                        .note
+                        .clone()
+                        .unwrap_or_else(|| "it was stopped".into()),
+                );
+            }
+            Outcome::Passed => {
+                at += 1;
+                if step.does == Does::Human || was_stuck {
+                    failures = 0;
+                }
+            }
             Outcome::Failed => {
+                failures = if step.does == Does::Human {
+                    0
+                } else {
+                    failures + 1
+                };
+                // Said of a step that is stuck, it is a person sending the work back.
+                if was_stuck {
+                    failures = 0;
+                } else if step.is_final() {
+                    // Going anywhere from here could do it a second time.
+                    stuck = Some(format!(
+                        "\"{}\" failed, and what it did can't be undone",
+                        step.title
+                    ));
+                    continue;
+                } else if failures >= attempts {
+                    stuck = Some(format!("it failed {failures} times in a row"));
+                }
                 at = process
                     .steps
                     .iter()
@@ -88,9 +148,26 @@ fn replay(package: &mut Package, process: &Process, problems: &mut Vec<Problem>)
     package.status = match process.steps.get(at) {
         None => Status::Done,
         Some(step) if step.does == Does::Human => Status::Waiting,
+        Some(_) if stuck.is_some() => Status::Stuck,
         Some(_) if started => Status::Running,
         Some(_) => Status::Ready,
     };
+    // What is running goes on to the end of its step.
+    if paused.is_some() && !matches!(package.status, Status::Done | Status::Running) {
+        package.status = Status::Paused;
+        return paused;
+    }
+    stuck
+}
+
+/// Whether work on it has begun: being paused or resumed is not work.
+fn begun(package: &Package) -> bool {
+    package.log.iter().any(|e| {
+        matches!(
+            e.result,
+            Outcome::Started | Outcome::Passed | Outcome::Failed
+        )
+    })
 }
 
 /// Checks what packages need, and gives them in an order where each follows what it needs.
@@ -166,8 +243,8 @@ fn hold(limit: Option<u32>, packages: &mut [Package]) {
         .collect();
     for package in packages.iter_mut() {
         // What someone is on already, or waits for a person's answer, is not taken back.
-        let free = package.status == Status::Ready
-            || package.status == Status::Waiting && package.log.is_empty();
+        let free =
+            package.status == Status::Ready || package.status == Status::Waiting && !begun(package);
         if free {
             package.blockers = package
                 .needs
@@ -181,8 +258,7 @@ fn hold(limit: Option<u32>, packages: &mut [Package]) {
         }
     }
 
-    let going =
-        |p: &&Package| !p.log.is_empty() && !matches!(p.status, Status::Done | Status::Blocked);
+    let going = |p: &&Package| begun(p) && !matches!(p.status, Status::Done | Status::Blocked);
     let in_progress: Vec<(String, Vec<String>)> = packages
         .iter()
         .filter(going)
@@ -191,11 +267,11 @@ fn hold(limit: Option<u32>, packages: &mut [Package]) {
     let waiting: Vec<String> = packages
         .iter()
         .filter(going)
-        .filter(|p| p.status == Status::Waiting)
+        .filter(|p| matches!(p.status, Status::Waiting | Status::Stuck))
         .map(|p| p.id.clone())
         .collect();
     for package in packages {
-        if package.status != Status::Ready || !package.log.is_empty() {
+        if package.status != Status::Ready || begun(package) {
             continue;
         }
         package.blockers = in_progress
@@ -246,6 +322,11 @@ fn longest(processes: &[Process], packages: &mut [Package], order: &[usize]) {
     }
 }
 
+fn reason<'a>(reasons: &'a BTreeMap<String, String>, package: &Package) -> &'a str {
+    let first = reasons.get(&package.id).and_then(|r| r.lines().next());
+    first.map_or("", |r| r.trim_end_matches('.'))
+}
+
 fn explain(
     factory: &Factory,
     packages: &[Package],
@@ -274,13 +355,16 @@ fn explain(
         .log
         .iter()
         .rev()
-        .find(|e| e.result != Outcome::Started)
+        .find(|e| matches!(e.result, Outcome::Passed | Outcome::Failed))
         && failed.result == Outcome::Failed
     {
         let note = failed
             .note
             .as_ref()
-            .map_or_else(String::new, |note| format!(": {note}"));
+            .and_then(|note| note.lines().next())
+            .map_or_else(String::new, |note| {
+                format!(": {}", note.trim_end_matches('.'))
+            });
         lines.push(format!(
             "It came back there because \"{}\" failed{note}.",
             failed.step
@@ -321,14 +405,8 @@ fn explain(
                 format!("It could start, but enough waits for a person already: {blockers}.")
             }
         }
-        Status::Paused => {
-            format!(
-                "It is paused: {}.",
-                reasons
-                    .get(&package.id)
-                    .map_or("", |r| r.trim_end_matches('.'))
-            )
-        }
+        Status::Stuck => format!("It needs you: {}.", reason(reasons, package)),
+        Status::Paused => format!("It is paused: {}.", reason(reasons, package)),
     });
     if package.longest {
         lines.push(

@@ -29,7 +29,7 @@ fn from_nothing_to_an_explained_package() {
     assert!(run(&["check"]).1.contains("nothing wrong"));
     let (code, out, _) = run(&["explain", "first-change"]);
     assert_eq!(code, 0);
-    assert!(out.contains("Nothing keeps it from starting"), "{out}");
+    assert!(out.contains("It is paused: write its plan first"), "{out}");
     let (code, _, err) = run(&["init", "product"]);
     assert!(code == 1 && err.contains("nothing was written"), "{err}");
     assert!(run(&["explain", "gone"]).2.contains("no package is named"));

@@ -10,7 +10,7 @@
 
 <svelte:head><title>swarmit</title></svelte:head>
 
-{#if live.lost}<p>swarmit is not answering. Is <code>swarmit map</code> still running?</p>{/if}
+{#if live.lost}<p>swarmit is not answering. Is it still running in your terminal?</p>{/if}
 
 <style>
 	p {

@@ -1,14 +1,15 @@
 <!-- The map: every package as a thread, joined to what it needs. -->
 <script lang="ts">
 	import { page } from '$app/state';
+	import About from '#lib/components/About.svelte';
+	import Answer from '#lib/components/Answer.svelte';
 	import Canvas from '#lib/components/Canvas.svelte';
 	import Panel from '#lib/components/Panel.svelte';
 	import Thread from '#lib/components/Thread.svelte';
-	import Trace from '#lib/components/Trace.svelte';
 	import { family, place } from '#lib/graph.ts';
 	import { live } from '#lib/live.svelte.ts';
 	import type { Package, Status } from '#lib/types.ts';
-	import { STATES, standing, stepsOf, when } from '#lib/words.ts';
+	import { STATES, standing, stepsOf } from '#lib/words.ts';
 
 	const NODE = 216;
 	const TALL = 100;
@@ -45,7 +46,7 @@
 	const focus = $derived(chosen ? middle(chosen.id) : null);
 	const home = $derived.by(() => {
 		const active = packages
-			.filter((p) => p.status === 'running' || p.status === 'waiting')
+			.filter((p) => ['running', 'waiting', 'stuck'].includes(p.status))
 			.map((p) => middle(p.id))
 			.filter((at) => at !== null);
 		const x = active.reduce((sum, at) => sum + at.x, 0) / active.length;
@@ -64,7 +65,12 @@
 <div class="map">
 	{#if packages.length === 0}
 		<p class="empty">
-			No package yet. Write the first one as a file in <code>packages/</code>, and it appears here.
+			No package yet.
+			{#if live.work?.may_act}
+				<a href="{page.url.pathname}/new">Write the first one.</a>
+			{:else}
+				Write the first one as a file in <code>packages/</code>, and it appears here.
+			{/if}
 		</p>
 	{:else}
 		<Canvas width={graph.width} height={graph.height} label="Map of the packages" {focus} {home}>
@@ -122,36 +128,15 @@
 
 {#if chosen && process && factory}
 	<Panel title={chosen.title} close={page.url.pathname}>
-		<div class="explain">
-			{#each chosen.explain as line, i (i)}<p>{line}</p>{/each}
-		</div>
-		<Trace item={chosen} {process} />
-		{#if chosen.body}
-			<h3>Plan</h3>
-			<p class="body">{chosen.body}</p>
+		{#if live.work}
+			<p class="open">
+				<a class="button" href="{page.url.pathname}/package/{encodeURIComponent(chosen.id)}">
+					See its change and its runs
+				</a>
+			</p>
 		{/if}
-		{#if chosen.touches.length > 0}
-			<h3>May change</h3>
-			<ul class="paths">
-				{#each chosen.touches as path (path)}<li>{path}</li>{/each}
-			</ul>
-		{/if}
-		{#if chosen.log.length > 0}
-			<h3>History</h3>
-			<ol class="log">
-				{#each [...chosen.log].reverse() as entry, i (i)}
-					<li>
-						<time datetime={entry.at}>{when(entry.at)}</time>
-						<span>
-							{process.steps.find((s) => s.id === entry.step)?.title ?? entry.step}
-							{entry.result}{entry.by ? `, by ${entry.by}` : ''}{#if entry.note}<em>
-									{entry.note}
-								</em>{/if}
-						</span>
-					</li>
-				{/each}
-			</ol>
-		{/if}
+		<Answer item={chosen} {process} />
+		<About item={chosen} {process} />
 	</Panel>
 {/if}
 
@@ -234,6 +219,7 @@
 	.running .standing {
 		color: var(--busy-text);
 	}
+	.stuck .standing,
 	.waiting .standing {
 		color: var(--you-text);
 		font-weight: 700;
@@ -273,6 +259,7 @@
 	.states button[aria-pressed='true'] {
 		border-color: var(--text);
 	}
+	.states .stuck b,
 	.states .waiting b {
 		color: var(--you-text);
 	}
@@ -282,40 +269,7 @@
 	.states .done b {
 		color: var(--done-text);
 	}
-	.explain {
+	.open {
 		margin-bottom: 1rem;
-	}
-	.explain p + p {
-		margin-top: 0.35rem;
-	}
-	h3 {
-		margin: 1.5rem 0 0.35rem;
-		font-size: 1rem;
-	}
-	.body {
-		white-space: pre-wrap;
-	}
-	.paths,
-	.log {
-		list-style: none;
-	}
-	.paths li {
-		overflow-wrap: anywhere;
-	}
-	.log li {
-		display: grid;
-		grid-template-columns: 7rem 1fr;
-		gap: 0.5rem;
-		padding: 0.25rem 0;
-		font-size: 0.9375rem;
-	}
-	time {
-		color: var(--muted);
-		font-variant-numeric: tabular-nums;
-	}
-	em {
-		display: block;
-		color: var(--muted);
-		font-style: normal;
 	}
 </style>

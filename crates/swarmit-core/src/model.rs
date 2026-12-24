@@ -13,6 +13,16 @@ pub struct Factory {
     pub about: String,
     /// How many packages may wait for a person before nothing new starts.
     pub waiting_limit: Option<u32>,
+    /// How many steps may run at once.
+    pub workers: u32,
+    /// How many failures in a row before a person is asked.
+    pub attempts: u32,
+    /// The branch work starts from and lands on; the one checked out, if none.
+    pub base: Option<String>,
+    /// What prepares a fresh copy of the repository.
+    pub setup: Option<String>,
+    /// The agents a step can name. There is always one.
+    pub agents: Vec<Agent>,
     /// The processes the project defines.
     pub processes: Vec<Process>,
     /// The places outside the repository that steps act on.
@@ -32,6 +42,49 @@ impl Factory {
     pub fn is_broken(&self) -> bool {
         self.problems.iter().any(|p| p.severity == Severity::Error)
     }
+
+    /// The step a package is at, unless it is done.
+    pub fn step_of(&self, package: &Package) -> Option<&Step> {
+        let process = self.processes.iter().find(|p| p.id == package.process)?;
+        process.steps.get(package.step)
+    }
+
+    /// The agent that does a step: the one it names, else "default", else the only one.
+    pub fn agent_of(&self, step: &Step) -> Option<&Agent> {
+        let named = |name: &str| self.agents.iter().find(|a| a.id == name);
+        match (&step.agent, self.agents.as_slice()) {
+            (Some(name), _) => named(name),
+            (None, [only]) => Some(only),
+            (None, _) => named("default"),
+        }
+    }
+}
+
+/// A command-line agent, signed in by its own means: swarmit never sees an account.
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[ts(export)]
+pub struct Agent {
+    /// Its name.
+    pub id: String,
+    /// The program, when swarmit knows how to talk to it.
+    pub cli: Option<Cli>,
+    /// Any other program: a command that reads its task and writes its answer.
+    pub run: Option<String>,
+    /// The model to ask for.
+    pub model: Option<String>,
+    /// How hard the model should think.
+    pub effort: Option<String>,
+    /// What it may do beyond reading and changing files, in the program's own words.
+    pub allow: Vec<String>,
+}
+
+/// A program swarmit knows how to talk to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "lowercase")]
+#[ts(export)]
+pub enum Cli {
+    /// Claude Code.
+    Claude,
 }
 
 /// An ordered list of steps.
@@ -60,6 +113,12 @@ pub struct Step {
     pub does: Does,
     /// The file of an agent's instructions.
     pub role: Option<String>,
+    /// The agent that does it, when it names one.
+    pub agent: Option<String>,
+    /// Whether an agent may change files here. A reviewer may not.
+    pub changes: bool,
+    /// How long it may take.
+    pub minutes: u32,
     /// The command to run.
     pub run: Option<String>,
     /// The evidence that ends it.
@@ -78,6 +137,13 @@ pub struct Step {
     pub budget: Option<String>,
     /// Why it may act with no person approving.
     pub unattended: Option<String>,
+}
+
+impl Step {
+    /// Whether nothing undoes it.
+    pub fn is_final(&self) -> bool {
+        matches!(self.effect, Effect::Permanent | Effect::Money)
+    }
 }
 
 /// Who does a step.
@@ -117,6 +183,8 @@ pub struct Target {
     pub id: String,
     /// What it is.
     pub about: String,
+    /// The environment variables only the commands that act on it are given.
+    pub secrets: Vec<String>,
 }
 
 /// Something the world sends back.
@@ -182,6 +250,8 @@ pub enum Status {
     Blocked,
     /// It could start, but not beside what is in progress.
     Held,
+    /// Its work can't go on by itself: a person must look.
+    Stuck,
     /// Someone stopped it.
     Paused,
 }
@@ -213,6 +283,14 @@ pub enum Outcome {
     Passed,
     /// It did not.
     Failed,
+    /// It ended with no answer, and nobody knows whether trying again is right.
+    Stopped,
+    /// A person asks for it again.
+    Retried,
+    /// The package waits, whatever its step.
+    Paused,
+    /// It no longer does.
+    Resumed,
 }
 
 /// Something wrong with the files.

@@ -1,0 +1,23 @@
+[package]
+name = "swarmit-runner"
+description = "What does the work: it gives each package a copy of the repository, runs its steps, and writes what happened."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+jiff = "1.1.1"
+rustix = { version = "1", features = ["process"] }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+swarmit-core = { version = "0.1.0", path = "../swarmit-core" }
+toml = "1.2.3"
+ts-rs = { version = "12.0.1", features = ["no-serde-warnings"] }
+
+[dev-dependencies]
+tempfile = "3.27.0"

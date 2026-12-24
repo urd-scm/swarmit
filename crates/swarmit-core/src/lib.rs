@@ -17,5 +17,6 @@ mod model;
 mod state;
 pub mod templates;
 
+pub use glob::allows;
 pub use load::LoadError;
 pub use model::*;

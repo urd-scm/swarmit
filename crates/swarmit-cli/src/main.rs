@@ -1,6 +1,7 @@
 //! The `swarmit` command.
 
 use clap::{Parser, Subcommand};
+use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::net::{Ipv4Addr, SocketAddr};
 use std::path::{Path, PathBuf};
@@ -8,6 +9,9 @@ use std::process::ExitCode;
 use std::{fs, io};
 use swarmit_core::templates::TEMPLATES;
 use swarmit_core::{Factory, Severity};
+use swarmit_runner::{ASK, Draft, Landing, Runner};
+use swarmit_server::Work;
+use tokio::sync::broadcast;
 
 /// A software factory whose processes each project defines.
 #[derive(Parser)]
@@ -48,7 +52,58 @@ enum Command {
         #[arg(long)]
         json: bool,
     },
-    /// Show factories in the browser, live.
+    /// Do the work of factories, and steer it from the browser.
+    Work {
+        /// The projects' folders.
+        #[arg(default_value = ".")]
+        folders: Vec<PathBuf>,
+        /// The port of this machine to serve on.
+        #[arg(long, default_value_t = 4600)]
+        port: u16,
+        /// Start working at once, without waiting for the button.
+        #[arg(long)]
+        start: bool,
+    },
+    /// Write a new package.
+    New {
+        /// Its title.
+        title: String,
+        /// Its plan.
+        #[arg(long, default_value = "")]
+        plan: String,
+        /// A package it needs first. Can be given again.
+        #[arg(long)]
+        needs: Vec<String>,
+        /// A path it may change. Can be given again.
+        #[arg(long)]
+        touches: Vec<String>,
+        /// Its process; the project's rules choose, if not said.
+        #[arg(long)]
+        process: Option<String>,
+        /// The project's folder.
+        #[arg(long, default_value = ".")]
+        folder: PathBuf,
+    },
+    /// Tell a factory that something happened in the world. It proposes the package.
+    Signal {
+        /// The signal's name in factory.toml.
+        name: String,
+        /// What happened, in a few words.
+        title: String,
+        /// Everything known about it.
+        #[arg(long, default_value = "")]
+        note: String,
+        /// The project's folder.
+        #[arg(long, default_value = ".")]
+        folder: PathBuf,
+    },
+    /// In a process: put a package's change on the base branch, as one commit.
+    Land {
+        /// Run on the two together when the base moved since.
+        #[arg(long)]
+        check: Option<String>,
+    },
+    /// Show factories in the browser, live, and change nothing.
     Map {
         /// The projects' folders.
         #[arg(default_value = ".")]
@@ -69,7 +124,36 @@ fn main() -> ExitCode {
             folder,
             json,
         } => explain(&package, &folder, json),
-        Command::Map { folders, port } => map(folders, port),
+        Command::Map { folders, port } => serve(folders, port, None),
+        Command::Work {
+            folders,
+            port,
+            start,
+        } => serve(folders, port, Some(start)),
+        Command::New {
+            title,
+            plan,
+            needs,
+            touches,
+            process,
+            folder,
+        } => {
+            let draft = Draft {
+                title,
+                body: plan,
+                needs,
+                touches,
+                process,
+            };
+            swarmit_runner::create(&folder, &draft).map(|id| written(&folder, &id))
+        }
+        Command::Signal {
+            name,
+            title,
+            note,
+            folder,
+        } => swarmit_runner::signal(&folder, &name, &title, &note).map(|id| written(&folder, &id)),
+        Command::Land { check } => land(check.as_deref()),
     };
     result.unwrap_or_else(|message| {
         eprintln!("swarmit: {message}");
@@ -109,7 +193,7 @@ fn init(name: &str, folder: &Path) -> Answer {
         write().map_err(|e| format!("can't write {}: {e}", path.display()))?;
         println!("wrote {}", path.display());
     }
-    println!("\nNext: put your own commands in factory.toml, then run `swarmit map`.");
+    println!("\nNext: put your own commands in factory.toml, then run `swarmit work`.");
     Ok(ExitCode::SUCCESS)
 }
 
@@ -180,7 +264,42 @@ fn print_json(value: &impl serde::Serialize) -> Result<(), String> {
     Ok(())
 }
 
-fn map(folders: Vec<PathBuf>, port: u16) -> Answer {
+fn written(folder: &Path, id: &str) -> ExitCode {
+    let path = Factory::packages_folder(folder).join(format!("{id}.md"));
+    println!("wrote {}", path.display());
+    ExitCode::SUCCESS
+}
+
+fn land(check: Option<&str>) -> Answer {
+    let get = |name: &str| {
+        std::env::var(name)
+            .map_err(|_| "`swarmit land` is a step's command: `swarmit work` runs it")
+    };
+    let (root, package) = (get("SWARMIT_ROOT")?, get("SWARMIT_PACKAGE")?);
+    let (base, title) = (get("SWARMIT_BASE")?, get("SWARMIT_TITLE")?);
+    let landing = swarmit_runner::land(Path::new(&root), Some(&base), &package, &title, check);
+    Ok(match landing? {
+        Landing::Landed(commit) => {
+            println!("On {base}, as {}", commit.get(..10).unwrap_or(&commit));
+            ExitCode::SUCCESS
+        }
+        Landing::Nothing => {
+            println!("Nothing to land: no file changed");
+            ExitCode::SUCCESS
+        }
+        Landing::Refused(why) => {
+            println!("{why}");
+            ExitCode::FAILURE
+        }
+        Landing::Blocked(why) => {
+            println!("{why}");
+            u8::try_from(ASK).map_or(ExitCode::FAILURE, ExitCode::from)
+        }
+    })
+}
+
+/// Serves factories, and with `work` does their work too, at once if it says so.
+fn serve(folders: Vec<PathBuf>, port: u16, work: Option<bool>) -> Answer {
     if let Some(folder) = folders.iter().find(|f| !f.join("factory.toml").is_file()) {
         return Err(format!(
             "{} has no factory.toml; `swarmit init` writes one",
@@ -193,11 +312,67 @@ fn map(folders: Vec<PathBuf>, port: u16) -> Answer {
         let listener = tokio::net::TcpListener::bind(address)
             .await
             .map_err(|e| format!("can't listen on port {port}: {e}; choose another with --port"))?;
-        let address = listener.local_addr().map_err(|e| e.to_string())?;
-        println!("The map is at http://localhost:{}", address.port());
-        swarmit_server::serve(listener, swarmit_server::name_folders(folders))
-            .await
-            .map_err(|e| e.to_string())
+        let port = listener.local_addr().map_err(|e| e.to_string())?.port();
+        let factories = swarmit_server::name_folders(folders);
+        let (changes, _) = broadcast::channel(64);
+
+        let mut runners = BTreeMap::new();
+        let mut key = String::new();
+        if work.is_some() {
+            key = new_key().map_err(|e| format!("can't make a key: {e}"))?;
+            for served in &factories {
+                let (changes, id) = (changes.clone(), served.id.clone());
+                let told = Box::new(move || {
+                    // Nobody listening is no failure.
+                    let _ = changes.send(id.clone());
+                });
+                let runner = Runner::open(&served.folder, told)?;
+                runner.set_working(work == Some(true));
+                runners.insert(served.id.clone(), runner);
+            }
+            println!("Open http://localhost:{port}/key/{key}");
+            println!("The key in this address lets you act. Keep it to yourself.");
+        } else {
+            println!("The map is at http://localhost:{port}");
+        }
+
+        let closing: Vec<_> = runners.values().cloned().collect();
+        let served = swarmit_server::serve(listener, factories, Work { runners, key }, changes);
+        tokio::select! {
+            end = served => end.map_err(|e| e.to_string())?,
+            () = asked_to_end() => {}
+        }
+        if !closing.is_empty() {
+            println!("Ending what runs. A step that can't be undone is let finish.");
+            let close = move || closing.iter().for_each(|runner| runner.close());
+            tokio::task::spawn_blocking(close)
+                .await
+                .map_err(|e| e.to_string())?;
+        }
+        Ok::<_, String>(())
     })?;
     Ok(ExitCode::SUCCESS)
+}
+
+async fn asked_to_end() {
+    use tokio::signal::unix::{SignalKind, signal};
+    let terminated = async {
+        match signal(SignalKind::terminate()) {
+            Ok(mut signal) => signal.recv().await,
+            Err(_) => std::future::pending().await,
+        }
+    };
+    tokio::select! {
+        _ = tokio::signal::ctrl_c() => {}
+        _ = terminated => {}
+    }
+}
+
+fn new_key() -> io::Result<String> {
+    let mut bytes = [0; 16];
+    io::Read::read_exact(&mut fs::File::open("/dev/urandom")?, &mut bytes)?;
+    Ok(bytes.iter().fold(String::new(), |mut key, byte| {
+        let _ = write!(key, "{byte:02x}");
+        key
+    }))
 }

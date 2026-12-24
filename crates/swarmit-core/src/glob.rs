@@ -10,6 +10,11 @@ pub(crate) fn overlap(a: &str, b: &str) -> bool {
     meet(&a, &b, |s| *s == "**", |x, y| names_meet(x, y))
 }
 
+/// Whether a file may be changed by what `touches` these patterns. No pattern sets no limit.
+pub fn allows(touches: &[String], file: &str) -> bool {
+    touches.is_empty() || touches.iter().any(|pattern| overlap(pattern, file))
+}
+
 /// How precise a pattern is: the characters it fixes. The most precise rule wins.
 pub(crate) fn precision(pattern: &str) -> usize {
     pattern.chars().filter(|c| *c != '*').count()

@@ -72,9 +72,43 @@ dd {
 }
 button,
 select,
-input {
+input,
+textarea {
 	font: inherit;
 	color: inherit;
+}
+textarea,
+input[type='text'] {
+	width: 100%;
+	padding: 0.5rem 0.7rem;
+	border: 1px solid var(--slack);
+	border-radius: 8px;
+	background: var(--surface);
+}
+textarea {
+	display: block;
+	resize: vertical;
+}
+.button {
+	display: inline-block;
+	padding: 0.45rem 1rem;
+	border: 1px solid var(--slack);
+	border-radius: 8px;
+	background: none;
+	text-decoration: none;
+	cursor: pointer;
+}
+.button:hover {
+	border-color: var(--text);
+}
+.button.main {
+	border-color: var(--text);
+	background: var(--text);
+	color: var(--surface);
+}
+.button:disabled {
+	opacity: 0.5;
+	cursor: default;
 }
 a {
 	color: inherit;

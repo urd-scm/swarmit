@@ -29,7 +29,7 @@ pub const TEMPLATES: &[Template] = &[
         about: "features, tests first, and questions to answer",
         files: files!("software":
             "factory.toml", "roles/build.md", "roles/tests.md", "roles/review.md",
-            "roles/research.md", "packages/first-change.md"),
+            "roles/research.md", "roles/split.md", "packages/first-change.md"),
     },
     Template {
         name: "product",
@@ -37,6 +37,7 @@ pub const TEMPLATES: &[Template] = &[
         files: files!("product":
             "factory.toml", "roles/build.md", "roles/tests.md", "roles/review.md",
             "roles/research.md", "roles/find-cause.md", "roles/draft.md",
+            "roles/split.md",
             "packages/first-change.md"),
     },
 ];

@@ -1,7 +1,7 @@
 //! The files as people write them. An unknown key is an error: a typing mistake in a rule
 //! must never read as the rule's absence.
 
-use crate::model::{Does, Effect, Outcome};
+use crate::model::{Cli, Does, Effect, Outcome};
 use serde::Deserialize;
 use std::collections::BTreeMap;
 use toml::value::Datetime;
@@ -12,6 +12,8 @@ pub(crate) struct FactoryFile {
     pub(crate) project: ProjectFile,
     #[serde(default)]
     pub(crate) limits: LimitsFile,
+    #[serde(default)]
+    pub(crate) agent: BTreeMap<String, AgentFile>,
     #[serde(default)]
     pub(crate) step: BTreeMap<String, StepFile>,
     #[serde(default)]
@@ -33,6 +35,10 @@ pub(crate) struct ProjectFile {
     /// The folder of the packages, from the folder of `factory.toml`.
     #[serde(default = "packages")]
     pub(crate) packages: String,
+    /// The branch work starts from and lands on; the one checked out, if not said.
+    pub(crate) base: Option<String>,
+    /// Run once in the fresh copy of the repository each package gets.
+    pub(crate) setup: Option<String>,
 }
 
 fn packages() -> String {
@@ -44,6 +50,21 @@ fn packages() -> String {
 pub(crate) struct LimitsFile {
     /// How many packages may wait for a person before nothing new starts.
     pub(crate) waiting: Option<u32>,
+    /// How many steps may run at once.
+    pub(crate) workers: Option<u32>,
+    /// How many failures in a row before a person is asked.
+    pub(crate) attempts: Option<u32>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct AgentFile {
+    pub(crate) cli: Option<Cli>,
+    pub(crate) run: Option<String>,
+    pub(crate) model: Option<String>,
+    pub(crate) effort: Option<String>,
+    #[serde(default)]
+    pub(crate) allow: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -54,6 +75,9 @@ pub(crate) struct StepFile {
     pub(crate) about: String,
     pub(crate) does: Does,
     pub(crate) role: Option<String>,
+    pub(crate) agent: Option<String>,
+    pub(crate) changes: Option<bool>,
+    pub(crate) minutes: Option<u32>,
     pub(crate) run: Option<String>,
     #[serde(default)]
     pub(crate) gives: OneOrMany,
@@ -100,6 +124,9 @@ pub(crate) struct ProcessFile {
 pub(crate) struct TargetFile {
     #[serde(default)]
     pub(crate) about: String,
+    /// The environment variables only the commands that act on it are given.
+    #[serde(default)]
+    pub(crate) secrets: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -132,6 +159,17 @@ pub(crate) struct PackageFile {
 #[serde(deny_unknown_fields)]
 pub(crate) struct EntryFile {
     pub(crate) at: Datetime,
+    pub(crate) step: String,
+    pub(crate) result: Outcome,
+    pub(crate) by: Option<String>,
+    pub(crate) note: Option<String>,
+}
+
+/// A line of the log beside a package's file, in JSON.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct LineFile {
+    pub(crate) at: String,
     pub(crate) step: String,
     pub(crate) result: Outcome,
     pub(crate) by: Option<String>,

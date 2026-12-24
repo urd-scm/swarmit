@@ -1,8 +1,9 @@
-import type { Factory, Package, Status, Step } from './types';
+import type { BeadState, Factory, Package, Status, Step } from './types';
 
 /** The states, in the order a person cares about them. */
 export const STATES: { status: Status; label: string }[] = [
 	{ status: 'waiting', label: 'wait for you' },
+	{ status: 'stuck', label: 'stuck' },
 	{ status: 'running', label: 'in progress' },
 	{ status: 'ready', label: 'ready' },
 	{ status: 'held', label: 'held back' },
@@ -13,6 +14,20 @@ export const STATES: { status: Status; label: string }[] = [
 
 export function stepsOf(factory: Factory, item: Package): Step[] {
 	return factory.processes.find((p) => p.id === item.process)?.steps ?? [];
+}
+
+/** How the step a package is at is drawn. What is stuck waits for you too. */
+export function beadOf(item: Package): BeadState {
+	switch (item.status) {
+		case 'running':
+		case 'waiting':
+		case 'ready':
+			return item.status;
+		case 'stuck':
+			return 'waiting';
+		default:
+			return 'ahead';
+	}
 }
 
 /** One line on where a package is. */
@@ -29,6 +44,8 @@ export function standing(factory: Factory, item: Package): string {
 		}
 		case 'waiting':
 			return `You: ${step}`;
+		case 'stuck':
+			return `Stuck: ${step}`;
 		case 'ready':
 			return `Ready: ${step}`;
 		case 'blocked':
