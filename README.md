@@ -183,3 +183,9 @@ respect it.
 
 The types in `web/src/lib/gen` are written by `cargo test`. To work on the interface, run
 `cargo run -- map …` and `npm run dev` in `web/`.
+
+## Licence
+
+Copyright (C) 2026 Cédric Legendre. swarmit is free software under the
+[GNU Affero General Public License, version 3](LICENSE): who offers a modified version over a
+network must offer its source to the people who use it.
