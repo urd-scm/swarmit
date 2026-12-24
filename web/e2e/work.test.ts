@@ -84,6 +84,6 @@ test(
 		await page.getByRole('link', { name: 'Open a folder' }).click();
 		await page.getByRole('combobox', { name: /^Folder/ }).fill(folder);
 		await page.getByRole('button', { name: 'Open it' }).click();
-		await expect(page.getByLabel('Project')).toHaveValue('shop');
+		await expect(page.getByLabel('Project', { exact: true })).toHaveValue('shop');
 	}
 );
