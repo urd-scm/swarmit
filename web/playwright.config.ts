@@ -12,7 +12,11 @@ export default defineConfig({
 	workers: CI ? 2 : 4,
 	reporter: 'list',
 	use: { baseURL: `http://localhost:${PORT}`, trace: 'retain-on-failure' },
-	projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
+	projects: [
+		{ name: 'chromium', use: { ...devices['Desktop Chrome'] } },
+		// The tests that write to the shared files run once.
+		{ name: 'firefox', use: { ...devices['Desktop Firefox'] }, grepInvert: /@writes/ }
+	],
 	webServer: {
 		command: `rm -rf test-results/factories && mkdir -p test-results/factories && cp -r ../examples/* test-results/factories && cp -r ../examples/forge test-results/factories/live && cp -r ../examples/forge test-results/factories/broken && ../target/debug/swarmit map --port ${PORT} test-results/factories/tidelog test-results/factories/urd test-results/factories/live test-results/factories/broken`,
 		url: `http://localhost:${PORT}`,

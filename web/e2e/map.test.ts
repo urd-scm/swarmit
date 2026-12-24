@@ -75,7 +75,7 @@ test('the processes show what they change outside, and what comes back', async (
 	await expect(panel).toContainText('budget:approved');
 });
 
-test('the page follows the files', async ({ page }) => {
+test('the page follows the files', { tag: '@writes' }, async ({ page }) => {
 	await page.goto('/live');
 	const workspaces = node(page, 'workspaces');
 	await expect(workspaces).toContainText('Ready: Build');
@@ -87,16 +87,20 @@ test('the page follows the files', async ({ page }) => {
 	await expect(workspaces).toContainText('Build, by ada');
 });
 
-test('a mistake in the files is told, and gone once fixed', async ({ page }) => {
-	await page.goto('/broken');
-	const file = `${FOLDER}/broken/factory.toml`;
-	const text = await readFile(file, 'utf8');
-	await writeFile(file, text.replace('gives = "units:pass"\n', ''));
-	await page.getByText('1 mistake to fix in the files').click();
-	await expect(page.getByText('ends on nothing')).toBeVisible();
-	await writeFile(file, text.replace('[project]', '[project'));
-	await expect(page.getByRole('alert')).toContainText('factory.toml');
-	await writeFile(file, text);
-	await expect(page.getByRole('alert')).toHaveCount(0);
-	await expect(page.getByText('to fix in the files')).toHaveCount(0);
-});
+test(
+	'a mistake in the files is told, and gone once fixed',
+	{ tag: '@writes' },
+	async ({ page }) => {
+		await page.goto('/broken');
+		const file = `${FOLDER}/broken/factory.toml`;
+		const text = await readFile(file, 'utf8');
+		await writeFile(file, text.replace('gives = "units:pass"\n', ''));
+		await page.getByText('1 mistake to fix in the files').click();
+		await expect(page.getByText('ends on nothing')).toBeVisible();
+		await writeFile(file, text.replace('[project]', '[project'));
+		await expect(page.getByRole('alert')).toContainText('factory.toml');
+		await writeFile(file, text);
+		await expect(page.getByRole('alert')).toHaveCount(0);
+		await expect(page.getByText('to fix in the files')).toHaveCount(0);
+	}
+);

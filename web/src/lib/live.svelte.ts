@@ -62,6 +62,7 @@ export class Live {
 				this.lost = true;
 			}
 		};
+		void list();
 		const changes = new EventSource('/api/changes');
 		// Also after the server comes back: anything may have changed meanwhile.
 		changes.onopen = () => {

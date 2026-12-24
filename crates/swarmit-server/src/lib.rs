@@ -141,7 +141,9 @@ async fn stream(
     // A reader too slow to hear every change hears of the next one, and reads it whole.
     let changes = BroadcastStream::new(shared.changes.subscribe())
         .filter_map(|change| change.ok().map(|id| Ok(Event::default().data(id))));
-    Sse::new(changes).keep_alive(KeepAlive::default())
+    // Firefox calls a stream open once something came through it: greet at once.
+    let greeting = tokio_stream::once(Ok(Event::default().comment("open")));
+    Sse::new(greeting.chain(changes)).keep_alive(KeepAlive::default())
 }
 
 #[cfg(test)]
@@ -215,6 +217,21 @@ mod tests {
             get("/api/factories").await.1.contains("\"id\":\"test\""),
             "still listed"
         );
+    }
+
+    #[tokio::test]
+    async fn the_stream_says_something_at_once() {
+        let request = Request::builder()
+            .uri("/api/changes")
+            .header("host", "localhost");
+        let router = router(Vec::new(), broadcast::channel(4).0);
+        let answer = router
+            .oneshot(request.body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        let mut body = answer.into_body();
+        let first = tokio::time::timeout(Duration::from_secs(5), body.frame());
+        assert!(first.await.unwrap().is_some());
     }
 
     #[tokio::test]
