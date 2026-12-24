@@ -16,4 +16,8 @@ about: string,
 /**
  * Its steps, first to last.
  */
-steps: Array<Step>, };
+steps: Array<Step>, 
+/**
+ * Whether it changes the packages themselves rather than the code.
+ */
+plans: boolean, };

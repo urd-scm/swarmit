@@ -1,5 +1,6 @@
 [project]
 name = "My project"
+# repository = "../code"      # where the code is, when it is not here
 # base = "main"               # the branch work lands on; the one checked out, if not said
 # setup = "npm ci"            # prepares the fresh copy of the repository each package gets
 
@@ -26,6 +27,7 @@ steps = ["tests", "build", "check", "review", "approve", "land"]
 
 [process.idea]
 about = "Something you want, not yet cut into packages. An agent proposes them, you decide."
+plans = true                  # it writes packages, not code
 steps = ["split", "check-packages", "approve-packages", "land-packages"]
 
 [process.spike]

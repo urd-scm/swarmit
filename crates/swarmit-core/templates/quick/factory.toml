@@ -1,5 +1,6 @@
 [project]
 name = "My project"
+# repository = "../code"      # where the code is, when it is not here
 # base = "main"               # the branch work lands on; the one checked out, if not said
 # setup = "npm ci"            # prepares the fresh copy of the repository each package gets
 

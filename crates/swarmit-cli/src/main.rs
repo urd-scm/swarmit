@@ -277,7 +277,15 @@ fn land(check: Option<&str>) -> Answer {
     };
     let (root, package) = (get("SWARMIT_ROOT")?, get("SWARMIT_PACKAGE")?);
     let (base, title) = (get("SWARMIT_BASE")?, get("SWARMIT_TITLE")?);
-    let landing = swarmit_runner::land(Path::new(&root), Some(&base), &package, &title, check);
+    let repository = get("SWARMIT_REPOSITORY").unwrap_or_else(|_| root.clone());
+    let landing = swarmit_runner::land(
+        Path::new(&root),
+        Path::new(&repository),
+        Some(&base),
+        &package,
+        &title,
+        check,
+    );
     Ok(match landing? {
         Landing::Landed(commit) => {
             println!("On {base}, as {}", commit.get(..10).unwrap_or(&commit));
